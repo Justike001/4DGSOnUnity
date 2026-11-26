@@ -1,0 +1,74 @@
+{
+  "format": "official4d_conditional3dgs/1",
+  "source_pt": "/home/lida/projects/ab16/phase5/experiments/official4dgs/full16_100k/checkpoints/latest.pt",
+  "source_pt_sha256": "ff804e6dbafc69ef4199c497ca2d9b8613463fab916150430a893553821edcfa",
+  "source_npz_sha256": "94018c89ad5d3d760347abd3acb75079241598ecba8e06ff80378b6d7f274691",
+  "official_commit": "f2038c956ea4e64f83c76a18acac08c3722cc891",
+  "n_gaussians": 978130,
+  "n_frames": 121,
+  "fps": "673125/11186",
+  "time_units": "normalized",
+  "time_convention": "endpoint",
+  "time_t0_sec": 0.0,
+  "time_last_sec": 1.9941615598885793,
+  "time_denominator": 1.9941615598885793,
+  "space": "world",
+  "space_scale": 0.1,
+  "spatial_unit": "meters",
+  "coordinate_convention": "LF world, OpenCV camera axes (x right, y down, z forward), y-up world",
+  "quaternion_convention": "wxyz (scalar first), active rotation; covariance = R diag(scale^2) R^T",
+  "sh_degree": 3,
+  "sh_ordering": "channel-last [N,K,3]; PLY f_rest channel-major",
+  "use_velocity": true,
+  "scale_conversion": "conditional covariance = Schur complement of official covariance4; eigh -> scale/quat",
+  "duration_conversion": "duration_norm = time_scale_sec / time_denominator (sigma, no clipping)",
+  "opacity_conversion": "official logit passed through; opacity(t)=sigmoid(logit)*temporal_marginal",
+  "velocity_conversion": "velocity_norm = velocity_world * time_denominator",
+  "covariance_stats": {
+    "negative_eigenvalue_gaussians": 11796,
+    "min_eigenvalue": -1.2492823486809357e-07,
+    "det_flipped": 285105,
+    "eps": 1e-12
+  },
+  "scale_floor": 1e-12,
+  "scale_floor_gaussians": 0,
+  "duration_floor": 1e-12,
+  "duration_floor_gaussians": 0,
+  "duration_norm_min": 0.0008758537005633116,
+  "duration_norm_max": 4.687249660491943,
+  "duration_norm_median": 0.006772180087864399,
+  "time_norm_min": -0.014426258392632008,
+  "time_norm_max": 1.026079535484314,
+  "means_min": [
+    -0.41884908080101013,
+    -0.08796121925115585,
+    -0.9346696138381958
+  ],
+  "means_max": [
+    0.2821134924888611,
+    2.0824265480041504,
+    0.4998142719268799
+  ],
+  "scale_linear_min": 9.999999974752427e-07,
+  "scale_linear_max": 0.300434947013855,
+  "velocity_abs_max": 17.926109313964844,
+  "outputs": {
+    "pt": "/home/lida/projects/ab16/phase6/e1_dynamic_export/converted_world_endpoint.pt",
+    "npz": "/home/lida/projects/ab16/phase6/e1_dynamic_export/converted_world_endpoint.npz",
+    "ftgs_ply_raw": {
+      "path": "/home/lida/projects/ab16/phase6/e1_dynamic_export/converted_world_endpoint.ftgs.ply",
+      "bytes": 262140957,
+      "clipped_duration_gaussians": 0,
+      "min_duration": 0.0008758538169786334,
+      "max_duration": 4.687249183654785
+    },
+    "ftgs_ply_clipped": {
+      "path": "/home/lida/projects/ab16/phase6/e1_dynamic_export/converted_world_endpoint_clipped0.02.ftgs.ply",
+      "bytes": 262140955,
+      "clipped_duration_gaussians": 902568,
+      "min_duration": 0.019999997690320015,
+      "max_duration": 4.687249183654785
+    },
+    "clipped_tag": "world_endpoint_clipped0.02"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "note": "Le projet n'a aucun systeme de gestion de versions. Ce manifeste + le miroir sous Assets/ sont la trace des modifications apportees au paquet com.frenchtouchfactory.ithaca-4dgs.",
+  "generatedUtc": "2026-11-26T08:41:41.1701121Z",
+  "package": "com.frenchtouchfactory.ithaca-4dgs",
+  "files": [
+    { "path": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/SplatFXHook.cs", "sha256": "550063d7a0f2ecd134869d1e1e29256812a5cd6a23fa32077f3a18bfc864ceab", "bytes": 2210, "mirror": "Assets/SplatFX/PackagePatches/upstream/SplatFXHook.cs" },
+    { "path": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs", "sha256": "031b89aa1c76ef687706111631a19f6b9e2629bba99ec2966bd78294c5588ec9", "bytes": 74397, "mirror": "Assets/SplatFX/PackagePatches/upstream/Gaussian4DSplatRenderer.cs" }
+  ],
+  "anchors": [
+    { "file": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs", "marker": "SplatFXHook.afterViewData4D?.Invoke(", "present": true, "why": "appel du hook entre CalcViewData et DrawProcedural" },
+    { "file": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs", "marker": "internal GraphicsBuffer FXViewDataBuffer => m_GpuView;", "present": true, "why": "acces au buffer de vue pour le hook" },
+    { "file": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs", "marker": "internal GraphicsBuffer FXPosDisplacedBuffer => m_GpuPosDisplaced;", "present": true, "why": "acces au buffer de positions pour le hook" }
+  ]
+}

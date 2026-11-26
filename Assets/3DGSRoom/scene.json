@@ -1,0 +1,851 @@
+{
+  "version": 1,
+  "sceneId": "wsess_533ee536f29647a185214a33ba2cc2ea",
+  "frames": [
+    {
+      "imageAsset": {
+        "assetId": "asset_c4407705afd946e09d0ee122b9141118",
+        "url": "01-01-dorm-32-f0077-entrance-overview.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 702.9166870117188,
+          "fy": 702.9166870117188,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            1.9664879322052005,
+            1.4121873378753662,
+            1.2207845091819762
+          ],
+          "quaternion": [
+            0.04938889129800017,
+            0.9487203068035386,
+            0.05365995024062023,
+            -0.30758921732584876
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_e5bf9c59f49cf291aaab36a40e4d33b8",
+          "url": "01-01-dorm-32-f0077-entrance-overview-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_d64afbf94e068fc4464a5a0ad78b4f43",
+          "url": "01-01-dorm-32-f0077-entrance-overview-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_9c2b962ea1144aa7aaf80aebe3b0617a",
+        "url": "02-02-dorm-32-f0132-entrance-mid.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.1166381835938,
+          "fy": 705.11669921875,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            2.291307878494263,
+            1.4928058385849,
+            1.637240624427795
+          ],
+          "quaternion": [
+            0.04974630032962902,
+            0.9516380069258086,
+            0.04903547767697743,
+            -0.2991754189547993
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_856a61503ca007e0331fdb30c8a9422f",
+          "url": "02-02-dorm-32-f0132-entrance-mid-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_d57c664fb709d7fa1750842f92f5e8e0",
+          "url": "02-02-dorm-32-f0132-entrance-mid-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_578b184f3b5b4e9183f89868a5b91628",
+        "url": "03-03-dorm-32-f0262-left-near-detail.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 704.552490234375,
+          "fy": 704.5525512695312,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            2.648799514770508,
+            1.4599589109420776,
+            1.890334117412567
+          ],
+          "quaternion": [
+            0.08041732752868641,
+            0.8899404475335785,
+            0.07422090180924897,
+            -0.442753103898211
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_217f1a771818d4cd7a49adcb730090be",
+          "url": "03-03-dorm-32-f0262-left-near-detail-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_b3cff628752d9e5008dca10915b4e955",
+          "url": "03-03-dorm-32-f0262-left-near-detail-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_c279d69e34c34a9a8ff367769be64ebe",
+        "url": "04-04-dorm-32-f0344-left-far-wide.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 703.07470703125,
+          "fy": 703.07470703125,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            2.7684210538864136,
+            1.4325153827667236,
+            2.249836564064026
+          ],
+          "quaternion": [
+            0.06422244646220383,
+            0.957246705141948,
+            0.07371699062065892,
+            -0.27224993693135635
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_4d4403ddd8ac2f94c0ca8163c1adb40c",
+          "url": "04-04-dorm-32-f0344-left-far-wide-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_02bd9fd170fd0167abde2b1d39580779",
+          "url": "04-04-dorm-32-f0344-left-far-wide-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_ae909a92e68d42baa87ca572de07b24c",
+        "url": "05-05-dorm-32-f0376-balcony-boundary.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 704.1357421875,
+          "fy": 704.1356811523438,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            2.9425082206726074,
+            1.4890923500061035,
+            2.7039881348609924
+          ],
+          "quaternion": [
+            0.0658245967877138,
+            0.9557931234206283,
+            0.07020715803787021,
+            -0.2778445296201104
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_99676008449b5d399ea7ab3489a6138b",
+          "url": "05-05-dorm-32-f0376-balcony-boundary-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_1110ad9f196e200b334dd7a5b27a5c89",
+          "url": "05-05-dorm-32-f0376-balcony-boundary-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_1d61844356c8499a82be97582a0c3c60",
+        "url": "06-06-dorm-32-f0493-right-far-desk.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 704.9131469726562,
+          "fy": 704.9132690429688,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.369405913352966,
+            1.5155894756317139,
+            3.4924181938171386
+          ],
+          "quaternion": [
+            0.03571026115021501,
+            0.9758949479670599,
+            0.06005625594915966,
+            0.20675365511236293
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_6ce1d889418789502a4bdcadb03ff76b",
+          "url": "06-06-dorm-32-f0493-right-far-desk-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_7e81404d25516425e1f426f7db1433c9",
+          "url": "06-06-dorm-32-f0493-right-far-desk-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_753e60b38e4742189d7e7d67d8ec5e19",
+        "url": "07-07-dorm-32-f0549-right-far-bunk.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.7808227539062,
+          "fy": 705.7808837890625,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.4365910083055495,
+            1.67023503780365,
+            3.7142590403556826
+          ],
+          "quaternion": [
+            0.01667050925493559,
+            0.9029649230346742,
+            -0.0031473966429022187,
+            0.42937924470628336
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_394123ff4b144371a86b28b69f59e31f",
+          "url": "07-07-dorm-32-f0549-right-far-bunk-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_5bab98fdfd1edc47366f4f4a86f703a9",
+          "url": "07-07-dorm-32-f0549-right-far-bunk-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_343bc80c5074465d942f8cb032ce94c7",
+        "url": "08-08-dorm-08-f0622-reverse-overview.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 710.3556518554688,
+          "fy": 710.355712890625,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            4.544126343727111,
+            1.5691275596618652,
+            5.084122753143311
+          ],
+          "quaternion": [
+            -0.07710413197258938,
+            0.2686221090698206,
+            -0.022956119840632255,
+            0.9598802695719386
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_90613c4861484d56f41ff87e1f152004",
+          "url": "08-08-dorm-08-f0622-reverse-overview-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_8cec0bcf2777926ac73ac4b50c27c45d",
+          "url": "08-08-dorm-08-f0622-reverse-overview-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_51e5118feb644e379c7147f567f2c668",
+        "url": "09-11-dorm-08-f1080-left-far-bunk.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 707.96484375,
+          "fy": 707.96484375,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.675026166439056,
+            1.7865421772003174,
+            3.679913306236267
+          ],
+          "quaternion": [
+            0.028480421339782173,
+            0.817248642859487,
+            -0.06769104593493266,
+            0.5715867770031687
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_084c58aa85671ab37d35b517e25dfdca",
+          "url": "09-11-dorm-08-f1080-left-far-bunk-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_b86436fc6b387bdd85a3194a7f36f3fc",
+          "url": "09-11-dorm-08-f1080-left-far-bunk-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_b59fd55faba14845b0aeabec0da3a6c6",
+        "url": "10-12-dorm-16-f0061-right-far-desk-detail.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 706.4146118164062,
+          "fy": 706.4147338867188,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.5637653231620785,
+            1.08817720413208,
+            4.364505010843277
+          ],
+          "quaternion": [
+            -0.09558726815249025,
+            0.7859963077840646,
+            0.10617984799085851,
+            0.6014970641637416
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_c3f96b0ecda0283d4f8c964bcc2f993e",
+          "url": "10-12-dorm-16-f0061-right-far-desk-detail-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_ec16ac86b0d198f9f9975b407d10fa2e",
+          "url": "10-12-dorm-16-f0061-right-far-desk-detail-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_ac00f904e12643b8a39592335063c74a",
+        "url": "11-13-dorm-16-f0626-right-far-bed-detail.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 706.1444702148438,
+          "fy": 706.14453125,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            2.99046111702919,
+            1.8776756525039673,
+            3.7288865625858305
+          ],
+          "quaternion": [
+            -0.04151262244883172,
+            0.8676987606602037,
+            0.13299642218734753,
+            0.4771661289441363
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_e3f638c2f7c0eb566f68b48e0578d8a8",
+          "url": "11-13-dorm-16-f0626-right-far-bed-detail-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_8c06e13aaa4aee432bcbab19a151cea1",
+          "url": "11-13-dorm-16-f0626-right-far-bed-detail-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_b3989c0930b148e49adf52c98f7c27d8",
+        "url": "12-dorm-08-src000732-t012-19s.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 712.7174682617188,
+          "fy": 712.717529296875,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            4.0677848815917965,
+            1.553391933441162,
+            4.297637689113617
+          ],
+          "quaternion": [
+            -0.10150007271810045,
+            0.5037936429944713,
+            0.024237443351306003,
+            0.8574976658022877
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_6f500e4171cef620f095d068fed02dfc",
+          "url": "12-dorm-08-src000732-t012-19s-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_025a91bfb10fd9c6a2b1ce8b2b8d87e3",
+          "url": "12-dorm-08-src000732-t012-19s-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_be14c706873b4f7cb575d7e701c60494",
+        "url": "13-dorm-08-src000756-t012-59s.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 712.06103515625,
+          "fy": 712.0610961914062,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.904861187934875,
+            1.567809820175171,
+            4.177878665924072
+          ],
+          "quaternion": [
+            -0.08492050846248823,
+            0.6398412082911228,
+            0.03119943362751486,
+            0.7631633709477617
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_defc5d0fa447d3bf96b3d0928a1d49c2",
+          "url": "13-dorm-08-src000756-t012-59s-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_f137ef86577243494917ba22a8d1adeb",
+          "url": "13-dorm-08-src000756-t012-59s-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_5f4b5fc4907245e29c2ae6063e8e7e05",
+        "url": "14-dorm-16-src000000-t000-00s.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.742431640625,
+          "fy": 705.7426147460938,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.572519266605377,
+            1.0890778303146362,
+            4.364147228002548
+          ],
+          "quaternion": [
+            -0.09395514206775692,
+            0.7887948569810354,
+            0.11142863961150663,
+            0.5971254166032667
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_9ba58533dae283808e057d0e8136b411",
+          "url": "14-dorm-16-src000000-t000-00s-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_123b5b2f717ef01760ef35582a0924bc",
+          "url": "14-dorm-16-src000000-t000-00s-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_2031da30b8b140f0a1eeee3fa6329d87",
+        "url": "15-dorm-16-src000744-t012-50s.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 698.7470092773438,
+          "fy": 698.7470092773438,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.5745490193367004,
+            1.8542277812957764,
+            4.2336865067481995
+          ],
+          "quaternion": [
+            -0.001462692680404042,
+            0.9628441743374797,
+            -0.004645645695428782,
+            0.2700136560446019
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_747760603cf85071da04c31c2eff8d8a",
+          "url": "15-dorm-16-src000744-t012-50s-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_9b007525e36faee45293abc524de77b8",
+          "url": "15-dorm-16-src000744-t012-50s-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_f471d96d34b0406ab0981dcfb612982e",
+        "url": "16-dorm-32-src000588-t009-80s.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 704.5407104492188,
+          "fy": 704.540771484375,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.6669118285179136,
+            1.6382189989089966,
+            3.8814742803573608
+          ],
+          "quaternion": [
+            -0.027553822859943993,
+            0.8083901382746528,
+            -0.00811713959620273,
+            0.5879458165774006
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "depthAsset": {
+          "assetId": "asset_6bf40c76f6961e1c10f58a625af369f2",
+          "url": "16-dorm-32-src000588-t009-80s-depth.exr"
+        },
+        "confidenceAsset": {
+          "assetId": "asset_596eb7be8b2fa04619321805b03caea1",
+          "url": "16-dorm-32-src000588-t009-80s-confidence.png"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_f703385ba7749cde073943d03c7078d0",
+        "url": "17-view.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.9357024410378,
+          "fy": 705.9357024410378,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.3619515881794886,
+            1.1746973351389027,
+            2.7960445657447415
+          ],
+          "quaternion": [
+            0.014009124472462785,
+            0.9292835578155333,
+            0.035434326118081304,
+            -0.36739654617017975
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "confidenceAsset": {
+          "assetId": "asset_18611a8e63e95ff6a6588e7ad18e26df",
+          "url": "17-view-confidence.png"
+        },
+        "depthAsset": {
+          "assetId": "asset_1ead361b386f417123bd306b92dd5804",
+          "url": "17-view-depth.exr"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_e1b0f91303919781748537136fa7451d",
+        "url": "18-view.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.9357024410378,
+          "fy": 705.9357024410378,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            3.3446595271851844,
+            1.1251483232834876,
+            1.9670596037021193
+          ],
+          "quaternion": [
+            -0.004587941619660141,
+            0.8682158219385018,
+            0.0080292662508844,
+            0.4961005625987727
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "confidenceAsset": {
+          "assetId": "asset_bc65a34cb1249752fd60baec575c5281",
+          "url": "18-view-confidence.png"
+        },
+        "depthAsset": {
+          "assetId": "asset_bafa744986d52972f94269893adc3f11",
+          "url": "18-view-depth.exr"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_9c81a9fbd3db9507eb0cdc730509120d",
+        "url": "19-view.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.9357024410378,
+          "fy": 705.9357024410378,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            2.3619568967080107,
+            1.0371567377333906,
+            3.031465730809451
+          ],
+          "quaternion": [
+            -0.009687660312387355,
+            -0.46869575818659603,
+            -0.005140505594491381,
+            0.8832915773954809
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "confidenceAsset": {
+          "assetId": "asset_da46cb1b09466dd914c4216aa697645c",
+          "url": "19-view-confidence.png"
+        },
+        "depthAsset": {
+          "assetId": "asset_e464120810f724f403bfc514315428f5",
+          "url": "19-view-depth.exr"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_35002cbdaa206fb686f3b92f69545cd0",
+        "url": "20-view.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.9357024410378,
+          "fy": 705.9357024410378,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            5.004249609352448,
+            2.495180564435325,
+            4.533659783000408
+          ],
+          "quaternion": [
+            -0.3128858015952139,
+            0.43929468526427906,
+            0.16651054023027198,
+            0.8254676823782391
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "confidenceAsset": {
+          "assetId": "asset_7f03813bda5cd17fae7f278e50a8e97c",
+          "url": "20-view-confidence.png"
+        },
+        "depthAsset": {
+          "assetId": "asset_7d666f28b421c24e201b10ead1547b12",
+          "url": "20-view-depth.exr"
+        }
+      }
+    },
+    {
+      "imageAsset": {
+        "assetId": "asset_05f476f1a2bd782e2cac420ab9aa953b",
+        "url": "21-view.png"
+      },
+      "camera": {
+        "intrinsics": {
+          "fx": 705.9357024410378,
+          "fy": 705.9357024410378,
+          "cx": 640,
+          "cy": 360,
+          "width": 1280,
+          "height": 720
+        },
+        "extrinsics": {
+          "position": [
+            1.761330716786659,
+            2.8050615738986386,
+            2.802773160594324
+          ],
+          "quaternion": [
+            -0.3578393537332206,
+            -0.562594617664856,
+            -0.2939575633318433,
+            0.6848556373823106
+          ],
+          "coordinateSystem": "rub"
+        }
+      },
+      "depth": {
+        "confidenceAsset": {
+          "assetId": "asset_f211955bda559341d9c83ed78d7f6815",
+          "url": "21-view-confidence.png"
+        },
+        "depthAsset": {
+          "assetId": "asset_27853b2d0822f52ca3652e8e1c247ac1",
+          "url": "21-view-depth.exr"
+        }
+      }
+    }
+  ],
+  "prompt": "",
+  "cachedCaption": {
+    "text": "{\"tags\":[\"dormitory room\",\"bunk beds\",\"cluttered interior\",\"packing bags\",\"student housing\",\"indoor scene\",\"messy living space\"],\"short_caption\":\"A cluttered dormitory room with bunk beds is filled with various bags and luggage as if for a move.\",\"long_caption\":\"The scene reveals a small, crowded dormitory room with metal bunk beds lining the walls. On the floor, several large, green sacks and black duffel bags are scattered, indicating a state of transition or moving. The beds are equipped with light-colored wooden desks and shelving units underneath them. A doorway leads to a small balcony, allowing bright natural light to fill the narrow central corridor. Various personal items, including a small blue bowl and posters on the walls, suggest long-term residency. The room's layout is compact and functional, typical of student or shared housing. A single white power cord hangs from one of the upper bunks, and wooden chairs are placed upside down on the desks.\",\"style_and_atmosphere\":\"An ordinary real-world photo with a documentary and candid atmosphere. The mood is one of busy preparation or chaotic transition.\",\"lighting\":\"The primary light source is bright natural light coming from the window and balcony door at the end of the room. The interior has softer, diffuse light, with some shadows under the bunks.\",\"key_subjects_and_objects\":\"The metal bunk beds are the dominant structures, featuring white-painted frames and integrated wooden desks and wardrobes. Several large green sacks, possibly filled with bedding or clothes, sit on the floor alongside black and patterned duffel bags. Wooden chairs with simple designs are positioned upside down on the desk surfaces. A white air conditioning unit is mounted on the wall above the balcony door. Personal touches include a poster of a landscape and another of a portrait on the white walls. A small blue plastic bowl sits on an upper bunk surface. A white cable is knotted and hangs from the frame of a top bunk.\",\"environment_and_layout\":\"The setting is a narrow rectangular dormitory room with white walls and a tiled floor. Bunk bed units are arranged along opposite walls, creating a central walking path. Each unit includes a bed frame on top and storage or study space below. At one end, a glass-paned door opens onto a white-tiled balcony. The door is framed by a radiator and an air conditioner. The far end of the room connects to a hallway through a blue door that is partially open.\",\"visible_progression\":\"no clear progression is visible across the set.\",\"text_and_ocr\":{\"verbatim_strings\":[\"266529-13\",\"266529-12\",\"Y VICTOR\"],\"notes\":\"Numeric identifiers are painted in red on the metal bunk bed frames; Y VICTOR appears on a black equipment bag on the floor.\"},\"artifacts_and_overlays\":\"none\"}",
+    "stale": false
+  }
+}

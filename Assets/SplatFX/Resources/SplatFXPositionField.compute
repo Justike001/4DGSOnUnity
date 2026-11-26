@@ -1,0 +1,166 @@
+// SplatFX - Champ de forces spatial (deplacement 3D des gaussiennes)
+//
+// Deplace le CENTRE des gaussiennes dans l'espace objet, a l'instant courant de
+// l'animation 4D, puis corrige leur position de clip pour que le deplacement
+// participe a la projection. Quatre modes sans etat (voir SplatFX.FXMode) :
+//   0 Repulsion  - les gaussiennes s'eloignent de l'origine d'interaction
+//   1 Attraction - elles se rapprochent
+//   2 Ripple     - onde spherique qui se propage vers l'exterieur avec le temps
+//   3 Vortex     - rotation autour d'un axe passant par l'origine
+//
+// POINT CLE : la projection d'un point est LINEAIRE en sa position monde, donc
+//   clip(p + d) == clip(p) + M * d      (M = projection, partie lineaire)
+// La correction de clip ci-dessous est donc EXACTE, pas une approximation : on
+// n'invente pas un deplacement en espace ecran, on ajoute la projection exacte
+// d'un deplacement reellement tridimensionnel.
+//
+// La profondeur et le tri, eux, ne passent pas par ce buffer : ils lisent
+// _SplatPosDisplaced (CSCalcDistances). On y ecrit donc la position deplacee, ce
+// qui fait que le tri est calcule sur la geometrie deplacee (avec la meme
+// latence d'une image que le deplacement temporel existant du moteur).
+//
+// AUCUNE ACCUMULATION : _SplatPosDisplaced est reecrit a la position d'origine
+// par CSCalcViewData a chaque image, juste avant l'appel de ce noyau. Le
+// deplacement est donc toujours recalcule depuis la position temporelle brute de
+// l'instant courant, jamais depuis le resultat de l'image precedente. Les donnees
+// source de l'asset ne sont jamais modifiees.
+//
+// Ce que la correction de clip ne refait pas : la forme exacte de l'ellipse 2D
+// (jacobien) et la direction de vue du SH. Pour une translation, la taille en
+// pixels reste correcte sans rien faire, car le vertex shader multiplie les axes
+// par pos.w (GaussianSplatting.hlsl / RenderGaussianSplats.shader) et w est mis a
+// jour par la correction. Seule la deformation du second ordre de l'ellipse est
+// figee sur la position d'origine ; elle est negligeable pour les deplacements
+// de l'ordre de quelques dizaines de centimetres.
+
+#pragma kernel CSPositionField
+
+// UNITY_MATRIX_VP n'existe pas par defaut dans un compute shader. Le paquet
+// l'obtient de UnityCG.cginc (voir Splat4DUtilities.compute) : on inclut la meme
+// en-tete pour que la matrice soit EXACTEMENT celle qu'a utilisee CSCalcViewData.
+#include "UnityCG.cginc"
+
+// Meme disposition que SplatViewData dans GaussianSplatting.hlsl (40 octets).
+struct SplatViewData
+{
+    float4 pos;
+    float2 axis1, axis2;
+    uint2 color;
+};
+
+RWStructuredBuffer<SplatViewData> _SplatViewData;
+// Position objet, ecrite par CSCalcViewData pour l'instant courant. Reecrite ici
+// avec le deplacement, pour que le tri de l'image suivante voie la geometrie reelle.
+RWStructuredBuffer<float3> _SplatPosDisplaced;
+
+float4x4 _FXObjectToWorld;
+float4x4 _FXWorldToObject;
+// Matrice de projection de la vue en cours. Doit etre EXACTEMENT celle qu'a
+// utilisee CSCalcViewData pour produire _SplatViewData.
+float4x4 _FXMatrixVP;
+uint _FXUseGlobalVP;     // 1 : utiliser UNITY_MATRIX_VP (globale du dispatch)
+
+float4 _FXOrigin;        // xyz = origine monde ; w = rayon (m)
+float _FXStrength;       // amplitude max du deplacement (m) / angle (rad) pour le vortex
+float _FXFalloff;        // exposant de la decroissance radiale
+uint _FXMode;            // 0 repulsion, 1 attraction, 2 ripple, 3 vortex
+float _FXEffectTime;     // temps propre de l'effet (s), independant de Time.timeScale
+
+float4 _FXAxis;          // xyz = axe de rotation du vortex (monde)
+float _FXRippleSpeed;    // m/s
+float _FXRippleWidth;    // epaisseur de la coque (m)
+float _FXRippleWavelength;// espacement des coques (m) ; <= 0 : une seule coque
+float _FXRippleLifetime; // duree de vie de l'onde (s) ; <= 0 : pas d'attenuation
+
+uint _FXSplatCount;
+
+[numthreads(64, 1, 1)]
+void CSPositionField(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount)
+        return;
+
+    SplatViewData v = _SplatViewData[idx];
+    // Coupee en amont (fenetre temporelle, opacite, cutout) : ne pas ressusciter.
+    if (v.pos.w <= 0.0)
+        return;
+
+    float3 pObj = _SplatPosDisplaced[idx];
+    float3 pWS = mul(_FXObjectToWorld, float4(pObj, 1.0)).xyz;
+
+    float3 d = pWS - _FXOrigin.xyz;
+    float dist = length(d);
+    float radius = max(_FXOrigin.w, 1e-4);
+    // Diriger depuis le centre : a distance nulle on retombe sur un vecteur sur.
+    float3 dir = d / max(dist, 1e-4);
+
+    // Decroissance radiale : 1 au centre, 0 au rayon.
+    float f = saturate(1.0 - dist / radius);
+    f = pow(f, max(_FXFalloff, 0.01));
+
+    float3 offsetWS = float3(0.0, 0.0, 0.0);
+
+    if (_FXMode == 0u)
+    {
+        offsetWS = dir * (_FXStrength * f);
+    }
+    else if (_FXMode == 1u)
+    {
+        offsetWS = -dir * (_FXStrength * f);
+    }
+    else if (_FXMode == 2u)
+    {
+        // Coque spherique dont le rayon croit a la vitesse _FXRippleSpeed.
+        float x = dist - _FXRippleSpeed * _FXEffectTime;
+        float wl = _FXRippleWavelength;
+        if (wl > 1e-4)
+        {
+            // Rabattre dans [-wl/2, wl/2] : plusieurs coques concentriques.
+            x = x - wl * floor(x / wl + 0.5);
+        }
+        float wdt = max(_FXRippleWidth, 1e-4);
+        float u = x / wdt;
+        float band = exp(-0.5 * u * u);
+
+        float life = 1.0;
+        if (_FXRippleLifetime > 1e-4)
+            life = saturate(1.0 - _FXEffectTime / _FXRippleLifetime);
+
+        offsetWS = dir * (_FXStrength * f * band * life);
+    }
+    else
+    {
+        // Rotation rigide autour de l'axe : amplitude nulle sur l'axe, maximale
+        // a la peripherie. Rodrigues, la composante le long de l'axe est retiree.
+        float3 a = _FXAxis.xyz;
+        a = length(a) > 1e-4 ? normalize(a) : float3(0.0, 1.0, 0.0);
+        float3 perp = d - a * dot(d, a);
+        // _FXStrength exprime en metres : a la peripherie (f = 1) le deplacement
+        // vaut _FXStrength, soit un angle de _FXStrength / rayon radians.
+        float ang = clamp(_FXStrength / radius, -3.14159265, 3.14159265) * f;
+        float c = cos(ang);
+        float s = sin(ang);
+        float3 rotated = perp * c + cross(a, perp) * s;
+        offsetWS = rotated - perp;
+    }
+
+    // Rien de mesurable : laisser la position d'origine intacte (important pour
+    // que le tri et la couverture ne voient pas un bruit numerique).
+    if (dot(offsetWS, offsetWS) < 1e-14)
+        return;
+
+    float3 qWS = pWS + offsetWS;
+    float3 qObj = mul(_FXWorldToObject, float4(qWS, 1.0)).xyz;
+
+    // 1) Tri de l'image suivante : CSCalcDistances lit ce buffer.
+    _SplatPosDisplaced[idx] = qObj;
+
+    // 2) Projection de l'image courante : correction exacte, car lineaire.
+    float3 dWorld = mul(_FXObjectToWorld, float4(qObj - pObj, 0.0)).xyz;
+    float4x4 mvp = _FXUseGlobalVP != 0u ? UNITY_MATRIX_VP : _FXMatrixVP;
+    float4 dClip = mul(mvp, float4(dWorld, 0.0));
+
+    v.pos += dClip;
+    _SplatViewData[idx] = v;
+}

@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 33b71fae31e6c7d438e8566dc713e666, type: 3}
+  m_Name: converted_world_endpoint.ftgs
+  m_EditorClassIdentifier: GaussianSplatting4D::GaussianSplatting4D.Runtime.GaussianSplatAsset
+  m_FormatVersion: 20231020
+  m_SplatCount: 978130
+  m_BoundsMin: {x: -0.41884908, y: -0.08796122, z: -0.9346696}
+  m_BoundsMax: {x: 0.2821135, y: 2.0824265, z: 0.49981427}
+  m_DataHash:
+    serializedVersion: 2
+    Hash: 3533541625fadf05d308ce1886d7d67b
+  m_PosFormat: 0
+  m_ScaleFormat: 0
+  m_SHFormat: 0
+  m_ColorFormat: 0
+  m_PosData: {fileID: 4900000, guid: 9661d0485425e8147913167dba36ff3a, type: 3}
+  m_ColorData: {fileID: 4900000, guid: b0d0d20b3f87c8f48a70495cdfce57ef, type: 3}
+  m_OtherData: {fileID: 4900000, guid: 806a325245ff24e458d8e32f251da151, type: 3}
+  m_SHData: {fileID: 4900000, guid: 1d19b24196d93f64a988d750814666c2, type: 3}
+  m_ChunkData: {fileID: 0}
+  m_TemporalData: {fileID: 4900000, guid: db9963601d7cdf9438e4e544dc61cd26, type: 3}
+  m_Cameras: []
+  m_TemporalFormat: 1
+  m_TemporalFrames: 121
+  m_TemporalFirstFrame: 0
+  m_TemporalSegments: 1

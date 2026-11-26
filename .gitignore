@@ -1,0 +1,46 @@
+# Unity generated / machine-local
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+*.csproj
+*.sln
+*.slnx
+*.user
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+.vs/
+.vscode/
+.idea/
+
+# Agent / experiment scratch output (regenerable)
+AB16_Phase*_Work/
+AB16_Phase*_Work/**
+acl-recovery/
+SplatFX_Snapshots/
+
+# ---- Derived 4DGS payloads (immovable, huge, regenerable from the PLY) ----
+# The .ply is the authored source; the *_pos/_oth/_shs/_col/_tmp .bytes are
+# unpacked GPU payloads produced by the importer. Keeping them out of the repo
+# keeps the snapshot at source scale (a few MB instead of ~1.2 GB).
+*.ply
+*.spz
+*.ftgs
+*_shs.bytes
+*_tmp.bytes
+*_pos.bytes
+*_oth.bytes
+*_col.bytes
+
+# Keep Unity meta files (GUIDs are part of the source)
+!*.meta

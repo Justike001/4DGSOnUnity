@@ -1,0 +1,123 @@
+// SplatFX - Radial Reveal
+//
+// Module l'alpha de chaque gaussienne selon sa distance au centre de l'effet, a
+// l'instant courant (positions 4D deja evaluees). Fichier propre a SplatFX :
+// aucun shader du paquet n'est modifie.
+//
+// Appele depuis SplatFXHook.afterViewData4D, apres CSCalcViewData et avant
+// DrawProcedural : _SplatViewData et _SplatPosDisplaced sont remplis pour ce frame.
+//
+// Geometrie : le degrade est A L'EXTERIEUR du rayon, dans la bande
+// [rayon, rayon + largeur]. Le degrade ne coupe donc jamais une zone deja
+// revelee, et progress = 1 couvre tout.
+//
+// DEUX SOURCES DE RAYON
+//   _FXUseMeasuredCoverage = 0 : rayon = boite englobante de l'asset (comportement
+//       d'origine). La demi-diagonale de la boite inclut des coins vides, donc le
+//       rayon depasse la vraie etendue du corps : la fin de la plage de progress
+//       ne change plus rien (segment mort mesure a 20 %).
+//   _FXUseMeasuredCoverage = 1 : rayon resolu sur GPU a partir de la repartition
+//       RADIALE des gaussiennes de la pose courante (voir SplatFXCoverage.compute).
+//       progress devient la fraction de gaussiennes revelees : plus de segment
+//       mort, et le resultat ne depend ni de l'asset ni de l'instant.
+//
+// Aucun readback : le buffer de couverture et le rayon resolu restent sur le GPU.
+
+#pragma kernel CSRadialReveal
+
+// Meme disposition que SplatViewData dans GaussianSplatting.hlsl (40 octets).
+struct SplatViewData
+{
+    float4 pos;
+    float2 axis1, axis2;
+    uint2 color;   // color.x = (r<<16)|g ; color.y = (b<<16)|a  (FP16)
+};
+
+RWStructuredBuffer<SplatViewData> _SplatViewData;
+// Position objet de l'instant courant. Si le champ de position est actif, il est
+// passe AVANT ce noyau : on masque alors la geometrie reellement dessinee.
+StructuredBuffer<float3> _SplatPosDisplaced;
+
+// [0] = dmin (uint triable), [1] = dmax (uint triable), [2] = nb echantillons
+StructuredBuffer<uint> _FXCoverage;
+// [0] = rayon resolu par CSResolveRadius (couverture mesuree)
+StructuredBuffer<float> _FXRadiusOut;
+
+float4x4 _MatrixObjectToWorld;
+float4 _FXRadialCenter;       // xyz = centre monde ; w = rayon boite (monde)
+float _FXRadialSoftness;      // largeur du degrade au-dela du rayon (monde)
+float _FXRadialInvert;        // 1 : masquer a l'interieur au lieu de reveler
+float _FXRadialStrength;      // 0..1, melange avec l'absence d'effet
+float _FXRadialProgress;      // 0..1
+uint _FXUseMeasuredCoverage;  // 1 : utiliser _FXRadiusOut
+uint _FXSplatCount;
+
+// Alpha encode en FP16 dans les 16 bits de poids faible de color.y.
+float SplatAlpha(uint2 color)
+{
+    return f16tof32(color.y & 0xFFFFu);
+}
+
+[numthreads(64, 1, 1)]
+void CSRadialReveal(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount)
+        return;
+
+    SplatViewData v = _SplatViewData[idx];
+    // Deja eliminee en amont (camera, cutout, filtre) : ne pas toucher.
+    if (v.pos.w <= 0.0)
+        return;
+
+    float soft = max(_FXRadialSoftness, 0.0);
+    float progress = saturate(_FXRadialProgress);
+
+    float radius;
+    bool coverageValid = _FXUseMeasuredCoverage != 0u && _FXCoverage[2] > 0u;
+    if (coverageValid)
+    {
+        // Rayon deja resolu par CSResolveRadius (fonction de repartition des
+        // distances) : progress = fraction des gaussiennes revelees.
+        radius = _FXRadiusOut[0];
+    }
+    else
+    {
+        // Chemin boite englobante : w contient le rayon complet.
+        radius = _FXRadialCenter.w * progress;
+    }
+
+    float mask;
+    if (radius <= 1e-5)
+    {
+        mask = 0.0;                       // effet ferme : rien de revele
+    }
+    else
+    {
+        float3 world = mul(_MatrixObjectToWorld, float4(_SplatPosDisplaced[idx], 1.0)).xyz;
+        float d = distance(world, _FXRadialCenter.xyz);
+        if (soft <= 1e-5)
+        {
+            mask = d <= radius ? 1.0 : 0.0;
+        }
+        else
+        {
+            float t = saturate((d - radius) / soft);
+            mask = 1.0 - t * t * (3.0 - 2.0 * t);   // smoothstep vers l'exterieur
+        }
+    }
+
+    if (_FXRadialInvert > 0.5)
+        mask = 1.0 - mask;
+
+    mask = lerp(1.0, mask, saturate(_FXRadialStrength));
+
+    v.color.y = (v.color.y & 0xFFFF0000u) | f32tof16(SplatAlpha(v.color) * mask);
+
+    // Totalement invisible : marquer la gaussienne comme eliminee pour que le
+    // vertex shader la jette (NaN) et n'ecrive pas de profondeur.
+    if (mask <= 0.0005)
+        v.pos.w = 0.0;
+
+    _SplatViewData[idx] = v;
+}

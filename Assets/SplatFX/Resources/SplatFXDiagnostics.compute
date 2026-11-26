@@ -1,0 +1,89 @@
+// SplatFX - Diagnostics (verification ponctuelle, pas dans la boucle de rendu)
+//
+// Le champ de position corrige la position de clip par
+//     clip(p + d) - clip(p) = M * d
+// ce qui n'est exact que si la matrice M utilisee ici est EXACTEMENT celle
+// qu'a utilisee CSCalcViewData. Ce noyau le verifie : il recalcule la position de
+// clip a partir de _SplatPosDisplaced et de la matrice fournie, puis compare au
+// contenu de _SplatViewData.
+//
+// Sert a valider deux choses, une fois pour toutes, sur la machine cible :
+//   1) UNITY_MATRIX_VP est bien disponible et correcte dans un compute shader
+//      dispatche depuis le CommandBuffer de la passe (le paquet en depend deja
+//      pour CSCalcViewData, mais rien ne le prouve explicitement) ;
+//   2) _SplatPosDisplaced contient bien la position objet exacte utilisee pour
+//      produire _SplatViewData.
+//
+// Lecture CPU uniquement a la demande (bouton Probe), jamais par image.
+
+#pragma kernel CSProbeClip
+#pragma kernel CSResetProbe
+
+// Meme en-tete que Splat4DUtilities.compute : c'est elle qui declare
+// UNITY_MATRIX_VP dans un compute shader.
+#include "UnityCG.cginc"
+
+struct SplatViewData
+{
+    float4 pos;
+    float2 axis1, axis2;
+    uint2 color;
+};
+
+StructuredBuffer<SplatViewData> _SplatViewData;
+StructuredBuffer<float3> _SplatPosDisplaced;
+
+float4x4 _FXObjectToWorld;
+float4x4 _FXMatrixVP;
+uint _FXUseGlobalVP;
+uint _FXSplatCount;
+
+// [0] = erreur absolue max (uint triable), [1] = nb de gaussiennes testees,
+// [2] = nb de gaussiennes dont l'erreur depasse le seuil, [3] = premier index fautif
+RWStructuredBuffer<uint> _FXProbeOut;
+
+uint ToSortable(float f)
+{
+    uint fu = asuint(f);
+    uint mask = -((int)(fu >> 31)) | 0x80000000;
+    return fu ^ mask;
+}
+
+[numthreads(64, 1, 1)]
+void CSProbeClip(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount)
+        return;
+
+    SplatViewData v = _SplatViewData[idx];
+    // Seules les gaussiennes vivantes ont une position de clip non tronquee.
+    if (v.pos.w <= 0.0)
+        return;
+
+    float3 pWS = mul(_FXObjectToWorld, float4(_SplatPosDisplaced[idx], 1.0)).xyz;
+    float4x4 mvp = _FXUseGlobalVP != 0u ? UNITY_MATRIX_VP : _FXMatrixVP;
+    float4 clip = mul(mvp, float4(pWS, 1.0));
+
+    float3 e = abs(clip.xyz - v.pos.xyz) / max(abs(v.pos.xyz), 1.0);
+
+    float err = max(e.x, max(e.y, e.z));
+    InterlockedMax(_FXProbeOut[0], ToSortable(err));
+    InterlockedAdd(_FXProbeOut[1], 1u);
+    if (err > 1e-3)
+    {
+        InterlockedAdd(_FXProbeOut[2], 1u);
+        InterlockedMin(_FXProbeOut[3], idx);
+    }
+}
+
+// Remise a zero avant la sonde (meme raison que pour la couverture : pas de
+// dependance a une API de buffer pendant l'enregistrement du CommandBuffer).
+[numthreads(1, 1, 1)]
+void CSResetProbe(uint3 id : SV_DispatchThreadID)
+{
+    _FXProbeOut[0] = 0u;            // erreur max = 0
+    _FXProbeOut[1] = 0u;
+    _FXProbeOut[2] = 0u;
+    _FXProbeOut[3] = 0xFFFFFFFFu;    // premier index fautif
+}

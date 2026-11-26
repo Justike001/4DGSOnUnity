@@ -1,0 +1,216 @@
+// SplatFX - Couverture radiale mesuree sur GPU
+//
+// Deux problemes distincts, resolus sans aucune valeur codee en dur :
+//
+//   1. Le rayon deduit de la boite englobante (demi-diagonale, plus une marge) est
+//      toujours plus grand que le corps : les coins de la boite sont vides. Sur cet
+//      asset le rayon vaut 1.549 m avec une marge de 1.15, alors que les gaussiennes
+//      vivantes s'etendent de 0.009 m a 1.39 m. D'ou un segment mort en fin de
+//      progress (mesure : 20 % de la plage sans aucun effet).
+//
+//   2. Une interpolation LINEAIRE en distance est mal repartie : quelques
+//      gaussiennes isolees tres eloignees (miettes, outliers) fixent le rayon
+//      maximal et consomment une grande partie de la plage de progress. Mesure : il
+//      restait encore 11 % de segment mort meme en mesurant dmin/dmax par image.
+//
+// Solution : construire un HISTOGRAMME des distances radiales de la pose courante,
+// puis choisir le rayon par la FONCTION DE REPARTITION (CDF). progress devient
+// alors "fraction des gaussiennes revelees" : 10 % de progress revele 10 % des
+// gaussiennes, quel que soit l'asset et quel que soit l'instant. La derniere
+// gaussienne est atteinte a progress = 1, donc plus de segment mort, et
+// progress = 1 couvre exactement tout (donc rendu identique a l'origine).
+//
+// Aucun readback CPU : le rayon resolu reste sur le GPU et le noyau de rendu le
+// lit directement. Toute la chaine (mesure -> histogramme -> resolution -> rendu)
+// est dans le meme CommandBuffer, donc l'ordre est garanti par l'ordre des
+// dispatchs : le rayon porte toujours sur la pose de l'image en cours.
+//
+// Couts (1 M de gaussiennes) : 2 passes O(N) tres legeres (min/max, histogramme)
+// + 3 dispatchs a 1 thread. Mesure dans le rapport de performance.
+
+#pragma kernel CSMeasureCoverage
+#pragma kernel CSResetCoverage
+#pragma kernel CSResetHistogram
+#pragma kernel CSBuildHistogram
+#pragma kernel CSResolveRadius
+
+#define FX_BINS 256
+
+// Meme disposition que SplatViewData dans GaussianSplatting.hlsl (40 octets).
+struct SplatViewData
+{
+    float4 pos;
+    float2 axis1, axis2;
+    uint2 color;
+};
+
+// Etat de vue de l'instant courant, ecrit par CSCalcViewData juste avant nous.
+// pos.w > 0 <=> gaussienne vivante (non coupee par le temps, l'opacite ou un cutout).
+StructuredBuffer<SplatViewData> _SplatViewData;
+// Position objet de l'instant courant (avant, ou apres, le champ de position selon
+// l'ordre des passes : il passe AVANT la couverture, donc c'est bien la geometrie
+// dessinee qui est mesuree).
+StructuredBuffer<float3> _SplatPosDisplaced;
+
+float4x4 _FXObjectToWorld;
+float4 _FXCoverageCenterWS;   // xyz = centre monde
+// [0] = distance min (uint triable), [1] = distance max (uint triable), [2] = nb echantillons
+RWStructuredBuffer<uint> _FXCoverage;
+// [0 .. FX_BINS-1] = effectifs par tranche de distance
+RWStructuredBuffer<uint> _FXHistogram;
+// [0] = rayon resolu (monde), lu par CSRadialReveal
+RWStructuredBuffer<float> _FXRadiusOut;
+
+uint _FXSplatCount;
+
+// Parametres de resolution du rayon.
+float _FXResolveProgress;       // 0..1
+float _FXResolveSoftness;       // largeur du degrade (m)
+float _FXResolveBias;           // marge sur le haut de plage (>1)
+uint _FXResolveUseCdf;          // 1 : CDF (sans segment mort) ; 0 : lineaire en distance
+
+// Radix-friendly ordering (meme convention que FloatToSortableUint de Splat4DUtilities).
+uint ToSortable(float f)
+{
+    uint fu = asuint(f);
+    uint mask = -((int)(fu >> 31)) | 0x80000000;
+    return fu ^ mask;
+}
+
+float FromSortable(uint u)
+{
+    uint mask = (u & 0x80000000u) != 0u ? 0x80000000u : 0xFFFFFFFFu;
+    return asfloat(u ^ mask);
+}
+
+bool IsAlive(uint idx)
+{
+    return _SplatViewData[idx].pos.w > 0.0;
+}
+
+float DistanceToCenter(uint idx)
+{
+    float3 world = mul(_FXObjectToWorld, float4(_SplatPosDisplaced[idx], 1.0)).xyz;
+    return distance(world, _FXCoverageCenterWS.xyz);
+}
+
+[numthreads(64, 1, 1)]
+void CSMeasureCoverage(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount)
+        return;
+
+    // Ne mesurer que ce qui est reellement dessine : les gaussiennes coupees par
+    // la fenetre temporelle ou l'opacite ont une position qui ne represente rien.
+    if (!IsAlive(idx))
+        return;
+
+    uint s = ToSortable(DistanceToCenter(idx));
+    InterlockedMin(_FXCoverage[0], s);
+    InterlockedMax(_FXCoverage[1], s);
+    InterlockedAdd(_FXCoverage[2], 1u);
+}
+
+[numthreads(1, 1, 1)]
+void CSResetCoverage(uint3 id : SV_DispatchThreadID)
+{
+    _FXCoverage[0] = 0xFFFFFFFFu;   // min = +inf
+    _FXCoverage[1] = 0u;            // max = plus petite valeur triable
+    _FXCoverage[2] = 0u;            // 0 echantillon => couverture invalide
+}
+
+// Remise a zero de l'histogramme. 1 thread : 256 ecritures, cout nul.
+[numthreads(1, 1, 1)]
+void CSResetHistogram(uint3 id : SV_DispatchThreadID)
+{
+    for (uint i = 0; i < FX_BINS; ++i)
+        _FXHistogram[i] = 0u;
+}
+
+[numthreads(64, 1, 1)]
+void CSBuildHistogram(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount)
+        return;
+    if (!IsAlive(idx))
+        return;
+
+    float dmin = FromSortable(_FXCoverage[0]);
+    float dmax = FromSortable(_FXCoverage[1]);
+    float span = max(dmax - dmin, 1e-6);
+
+    float u = saturate((DistanceToCenter(idx) - dmin) / span);
+    uint bin = min((uint)(u * FX_BINS), FX_BINS - 1u);
+    InterlockedAdd(_FXHistogram[bin], 1u);
+}
+
+// Trouve le rayon tel que progress soit la fraction de gaussiennes revelees.
+// 1 thread : 256 iterations sur l'histogramme, cout nul devant une passe O(N).
+[numthreads(1, 1, 1)]
+void CSResolveRadius(uint3 id : SV_DispatchThreadID)
+{
+    float progress = saturate(_FXResolveProgress);
+    float soft = max(_FXResolveSoftness, 0.0);
+
+    if (_FXCoverage[2] == 0u)
+    {
+        // Aucune gaussienne vivante : rayon nul, rien n'est revele.
+        _FXRadiusOut[0] = 0.0;
+        return;
+    }
+
+    float dmin = FromSortable(_FXCoverage[0]);
+    // Le biais ne sert qu'a donner de la marge au-dessus de la gaussienne la plus
+    // eloignee, pour que progress = 1 soit exactement "tout visible".
+    float dmax = FromSortable(_FXCoverage[1]) * max(_FXResolveBias, 1.0);
+    float span = max(dmax - dmin, 1e-6);
+
+    if (progress <= 1e-5)
+    {
+        // Ferme : le haut de la bande de degrade tombe sur la gaussienne la plus
+        // proche, donc masque 0 partout.
+        _FXRadiusOut[0] = dmin - soft;
+        return;
+    }
+
+    if (_FXResolveUseCdf == 0u)
+    {
+        // Lineaire en distance (mode cycle : rayon stable, mais segment mort).
+        _FXRadiusOut[0] = lerp(dmin - soft, dmax, progress);
+        return;
+    }
+
+    // CDF : avancer dans les tranches jusqu'a couvrir progress * total.
+    uint total = 0u;
+    for (uint i = 0; i < FX_BINS; ++i)
+        total += _FXHistogram[i];
+
+    if (total == 0u)
+    {
+        _FXRadiusOut[0] = lerp(dmin - soft, dmax, progress);
+        return;
+    }
+
+    float target = progress * (float)total;
+    float acc = 0.0;
+    float binWidth = span / (float)FX_BINS;
+
+    for (uint b = 0; b < FX_BINS; ++b)
+    {
+        uint count = _FXHistogram[b];
+        if (acc + (float)count >= target)
+        {
+            // Interpolation a l'interieur de la tranche : le rayon varie de facon
+            // continue, sans marche visible d'une image a l'autre.
+            float frac = count > 0u ? saturate((target - acc) / (float)count) : 1.0;
+            _FXRadiusOut[0] = dmin + ((float)b + frac) * binWidth;
+            return;
+        }
+        acc += (float)count;
+    }
+
+    // progress = 1 : au-dela de la derniere gaussienne vivante.
+    _FXRadiusOut[0] = dmax;
+}

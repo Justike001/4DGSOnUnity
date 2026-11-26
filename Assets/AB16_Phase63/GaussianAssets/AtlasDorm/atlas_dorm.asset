@@ -1,0 +1,36 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 33b71fae31e6c7d438e8566dc713e666, type: 3}
+  m_Name: atlas_dorm
+  m_EditorClassIdentifier: GaussianSplatting4D::GaussianSplatting4D.Runtime.GaussianSplatAsset
+  m_FormatVersion: 20231020
+  m_SplatCount: 2000000
+  m_BoundsMin: {x: -3.324463, y: -0.90527344, z: -5.793701}
+  m_BoundsMax: {x: 6.769043, y: 3.5175781, z: 7.7946777}
+  m_DataHash:
+    serializedVersion: 2
+    Hash: 87d0f7b6cc9e2781ff6c90b8a1a14bce
+  m_PosFormat: 0
+  m_ScaleFormat: 0
+  m_SHFormat: 0
+  m_ColorFormat: 0
+  m_PosData: {fileID: 4900000, guid: 8ea37ea9804af2449bde88182c8bdb46, type: 3}
+  m_ColorData: {fileID: 4900000, guid: f4419cd6025926d4a8621aea3bcbadce, type: 3}
+  m_OtherData: {fileID: 4900000, guid: 8ce4e9c5d1cdd9b4cb698c03381d7058, type: 3}
+  m_SHData: {fileID: 4900000, guid: 18c68b9c7f2fc314e82f01bf873a50b4, type: 3}
+  m_ChunkData: {fileID: 0}
+  m_TemporalData: {fileID: 4900000, guid: 703a1cefc30b31d43a06b6918f994031, type: 3}
+  m_Cameras: []
+  m_TemporalFormat: 0
+  m_TemporalFrames: 0
+  m_TemporalFirstFrame: 0
+  m_TemporalSegments: 0
