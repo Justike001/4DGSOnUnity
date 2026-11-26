@@ -155,6 +155,12 @@ namespace SplatFX.EditorTools
         const string MirrorDir = PatchDir + "/upstream";
         const string ManifestPath = PatchDir + "/ithaca-4dgs-patch.json";
 
+        // Suffixe volontairement NON compilable : un miroir .cs sous Assets/ serait
+        // compile par Unity dans Assembly-CSharp et creerait un type en double
+        // (CS0433 'exists in both Assembly-CSharp and GaussianSplatting4D'). C'est
+        // exactement ce qui s'est produit avec la premiere version de ce miroir.
+        const string MirrorSuffix = ".mirror";
+
         static readonly string[] TrackedPackageFiles =
         {
             "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/SplatFXHook.cs",
@@ -200,7 +206,7 @@ namespace SplatFX.EditorTools
                 string text = File.ReadAllText(rel);
                 string hash = Sha256(rel);
                 // Miroir dans Assets/ : c'est cet arbre-la qui serait versionne.
-                string mirror = MirrorDir + "/" + Path.GetFileName(rel);
+                string mirror = MirrorDir + "/" + Path.GetFileName(rel) + MirrorSuffix;
                 File.Copy(rel, mirror, true);
                 entries.Add($"    {{ \"path\": \"{Escape(rel)}\", \"sha256\": \"{hash}\", " +
                             $"\"bytes\": {new FileInfo(rel).Length}, \"mirror\": \"{Escape(mirror)}\" }}");
@@ -255,7 +261,7 @@ namespace SplatFX.EditorTools
             var manifest = File.ReadAllText(ManifestPath);
             foreach (var rel in TrackedPackageFiles)
             {
-                string mirror = MirrorDir + "/" + Path.GetFileName(rel);
+                string mirror = MirrorDir + "/" + Path.GetFileName(rel) + MirrorSuffix;
                 if (!File.Exists(mirror)) { sb.AppendLine("[MIRROIR MANQUANT] " + mirror); continue; }
                 string a = Sha256(rel), b = Sha256(mirror);
                 if (a == b) sb.AppendLine("[IDENTIQUE] " + Path.GetFileName(rel));
@@ -287,7 +293,7 @@ namespace SplatFX.EditorTools
                 return;
             foreach (var rel in TrackedPackageFiles)
             {
-                string mirror = MirrorDir + "/" + Path.GetFileName(rel);
+                string mirror = MirrorDir + "/" + Path.GetFileName(rel) + MirrorSuffix;
                 if (!File.Exists(mirror)) { Debug.LogWarning("SplatFX: miroir manquant " + mirror); continue; }
                 File.Copy(mirror, rel, true);
                 Debug.Log("SplatFX: restaure " + rel);

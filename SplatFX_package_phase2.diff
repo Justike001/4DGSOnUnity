@@ -1,0 +1,314 @@
+diff --git a/Runtime/Gaussian4DSplatRenderer.cs b/Runtime/Gaussian4DSplatRenderer.cs
+index 9516250..9295062 100644
+--- a/Runtime/Gaussian4DSplatRenderer.cs
++++ b/Runtime/Gaussian4DSplatRenderer.cs
+@@ -227,6 +227,10 @@ namespace GaussianSplatting4D.Runtime
+                 gs.CalcViewData(cmb, cam, eye);
+                 cmb.EndSample(s_ProfCalcView);
+ 
++                // SplatFX : modulation de visibilite par gaussienne, entre le calcul de vue
++                // (position a l'instant courant + alpha) et le dessin. Aucun cout si non utilise.
++                SplatFXHook.afterViewData4D?.Invoke(cmb, gs, gs.FXViewDataBuffer, gs.FXPosDisplacedBuffer, gs.splatCount);
++
+                 // draw
+                 int indexCount = 6;
+                 int instanceCount = gs.splatCount;
+@@ -302,6 +306,23 @@ namespace GaussianSplatting4D.Runtime
+         // derniere passe URP 4D (diagnostic) : vue(s), tailles, cible, retournement
+         public static string lastPassInfo = "";
+ 
++        // AB16 Phase 7.2 (D9) : interrupteur du correctif d'occlusion mixte 3DGS/4DGS (voir Gaussian4DURPFeature).
++        //   true  (defaut) : les gaussiennes 4D sont testeES contre la profondeur de la scene (objets opaques +
++        //                    splats 3D statiques), ce qui retablit les deux sens d'occlusion en cible finale.
++        //   false          : comportement herite (profondeur privee videe, aucune occlusion par la scene).
++        // Permet l'A/B sans recompilation ; remettre a true pour la production.
++        public static bool AB16DepthTestFix = true;
++
++        // AB16 Phase 7.2c : seuil d'alpha pour qu'un splat ecrive sa profondeur dans le proxy d'occlusion.
++        //   0.5  (origine) : seuls les splats franchement opaques occultent -> trous en pointille le long des
++        //                    silhouettes (l'acteur "fuit" a travers les bords de splat).
++        //   0.30 (defaut)  : mesure sur ce decor, les trous disparaissent completement (19 ilots visibles
++        //                    -> 1, 18 -> 0) pour seulement +2,6 points d'occlusion, tous legitimes.
++        //   tres bas (<0.1) : les gaussiennes flottantes/translucides occultent aussi -> l'acteur disparait
++        //                    entierement (mesure a 0.05 : 0 % visible). A ne pas utiliser tel quel.
++        // Reglable a l'execution ; lu par les deux chemins (3D et 4D) a chaque image.
++        public static float AB16DepthAlphaThreshold = 0.30f;
++
+         // donnees sur le GPU mais rien de dessine (ni tri, ni calcul de vue) : sequence suivante preparee d'avance par
+         // Gaussian4DSequencePlayer, montree a sa premiere image
+         [System.NonSerialized] public bool suspended;
+@@ -391,6 +412,11 @@ namespace GaussianSplatting4D.Runtime
+         float TemporalMode => m_Asset != null && m_Asset.temporalFormat == GaussianSplatAsset.TemporalFormat.FreeTimeGS ? 1f : 0f;
+         internal GraphicsBuffer m_GpuIndexBuffer;
+ 
++        // SplatFX : acces en lecture aux buffers remplis par CalcViewData, pour le point
++        // d'extension SplatFXHook. Aucun effet si personne n'est abonne (voir SplatFXHook.cs).
++        internal GraphicsBuffer FXViewDataBuffer => m_GpuView;
++        internal GraphicsBuffer FXPosDisplacedBuffer => m_GpuPosDisplaced;
++
+         // these buffers are only for splat editing, and are lazily created
+         GraphicsBuffer m_GpuEditCutouts;
+         GraphicsBuffer m_GpuEditCountsBounds;
+diff --git a/Runtime/Gaussian4DURPFeature.cs b/Runtime/Gaussian4DURPFeature.cs
+index 529b081..9f58cf1 100644
+--- a/Runtime/Gaussian4DURPFeature.cs
++++ b/Runtime/Gaussian4DURPFeature.cs
+@@ -30,6 +30,8 @@ namespace GaussianSplatting4D.Runtime
+             static readonly int s_gaussian4DSplatRT = Shader.PropertyToID(Gaussian4DSplatRTName);
+             static readonly int s_gaussian4DSplatDepthRT = Shader.PropertyToID(Gaussian4DSplatDepthRTName);
+             static readonly int s_CompositeFlipY = Shader.PropertyToID("_Gaussian4DCompositeFlipY");
++            internal static readonly int s_SplatFlipY = Shader.PropertyToID("_GaussianSplatFlipY");
++            internal static readonly int s_DepthAlphaThreshold = Shader.PropertyToID("_GaussianSplatDepthAlphaThreshold");
+             static readonly int s_TargetSize = Shader.PropertyToID("_Gaussian4DTargetSize");
+             static readonly int s_EyeIndex = Shader.PropertyToID("_Gaussian4DEyeIndex");
+ 
+@@ -48,6 +50,10 @@ namespace GaussianSplatting4D.Runtime
+                 internal TextureHandle OwnDepth;
+                 internal Vector4 TargetSize;
+                 internal bool UseOwnDepth;
++                // AB16 Phase 7.2 (D9) : vrai = test de profondeur contre la profondeur de la scene
++                // (la rasterisation est miroitee pour s'aligner dessus), faux = ancien comportement
++                // (profondeur privee videe).
++                internal bool DepthFix;
+                 internal float SplatScale;
+                 internal Vector2 EyeSize;
+             }
+@@ -95,11 +101,16 @@ namespace GaussianSplatting4D.Runtime
+                 // rapporte isActiveTargetBackBuffer=true dans ce cas : retourner les lignes y produisait une image composee
+                 // a l'envers. On ne retourne que pour une vraie cible ecran.
+                 bool compositeFlipY = SystemInfo.graphicsUVStartsAtTop && resourceData.isActiveTargetBackBuffer && cameraData.camera.targetTexture == null;
++                bool depthFix = Gaussian4DSplatRenderer.AB16DepthTestFix;
+                 TextureHandle ownDepth = TextureHandle.nullHandle;
+                 // casque (deux yeux en une passe) : la profondeur de la scene d'un oeil n'est pas fiable comme attache de
+                 // rendu (tranche ignoree, l'oeil droit testait contre celle du gauche : personnage rogne dans un oeil) ;
+                 // les gaussiennes ont alors leur propre profondeur, videe pour chaque oeil
+-                bool ownDepthNeeded = compositeFlipY || stereo;
++                // AB16 7.2 (D9) : en mode corrige, le retournement de rangee n'exige plus une profondeur privee : la
++                // rasterisation est miroitee dans le shader et la profondeur de la scene redevient utilisable (c'est
++                // elle qui porte la profondeur des splats 3D statiques et des objets opaques). La profondeur privee
++                // n'est donc plus allouee que pour le cas stereo.
++                bool ownDepthNeeded = stereo || (compositeFlipY && !depthFix);
+                 if (ownDepthNeeded)
+                 {
+                     RenderTextureDescriptor d = rtDesc;
+@@ -129,13 +140,15 @@ namespace GaussianSplatting4D.Runtime
+                                                            screenSize = new Vector2(rtDesc.width, rtDesc.height) };
+                     }
+                     passData.CompositeFlipY = compositeFlipY;
++                    passData.DepthFix = depthFix;
+                     // _ScreenParams dans le shader, comme avant ; image reduite : sa taille
+                     passData.TargetSize = echelle < 0.999f ? new Vector4(rtDesc.width, rtDesc.height, 0, 0) : Vector4.zero;
+                     passData.SplatScale = echelle;
+                     passData.EyeSize = tailleOeil;
+                     Gaussian4DSplatRenderer.lastPassInfo = $"{(stereo ? "deux yeux" : "une vue")} · camera {cameraData.cameraTargetDescriptor.width}x{cameraData.cameraTargetDescriptor.height} · " +
+                         $"cible {(resourceData.isActiveTargetBackBuffer ? "finale" : "intermediaire")} · ecran {cameraData.camera.pixelWidth}x{cameraData.camera.pixelHeight} · " +
+-                        $"oeil {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight} · retournement {compositeFlipY}";
++                        $"oeil {UnityEngine.XR.XRSettings.eyeTextureWidth}x{UnityEngine.XR.XRSettings.eyeTextureHeight} · retournement {compositeFlipY}" +
++                        $" · profondeur {(ownDepthNeeded ? "privee" : "scene")}{(depthFix ? "" : " (correctif 7.2 off)")}";
+                     passData.OwnDepth = ownDepth;
+                     passData.UseOwnDepth = ownDepthNeeded;
+                     if (ownDepthNeeded) builder.UseTexture(ownDepth, AccessFlags.Write);
+@@ -151,7 +164,14 @@ namespace GaussianSplatting4D.Runtime
+                         using var _ = new ProfilingScope(commandBuffer, s_profilingSampler);
+                         commandBuffer.SetGlobalTexture(s_gaussian4DSplatRT, data.GaussianSplatRT);
+                         commandBuffer.SetGlobalTexture(s_gaussian4DSplatDepthRT, data.GaussianSplatDepthRT);
+-                        commandBuffer.SetGlobalFloat(s_CompositeFlipY, data.CompositeFlipY ? 1f : 0f);
++                        // AB16 7.2 (D9) : le miroir de rasterisation remplace le retournement de composition, mais
++                        // SEULEMENT hors stereo — le cas deux-yeux garde sa profondeur privee et son retournement
++                        // de composition d'origine (non verifie ici, il ne doit pas changer).
++                        bool splatFlipY = data.CompositeFlipY && data.DepthFix && !data.Stereo;
++                        commandBuffer.SetGlobalFloat(s_CompositeFlipY, (data.CompositeFlipY && (!data.DepthFix || data.Stereo)) ? 1f : 0f);
++                        commandBuffer.SetGlobalFloat(s_SplatFlipY, splatFlipY ? 1f : 0f);
++                        // AB16 7.2c : seuil d'ecriture de profondeur (proxy d'occlusion), partage avec la voie 3D
++                        commandBuffer.SetGlobalFloat(s_DepthAlphaThreshold, Gaussian4DSplatRenderer.AB16DepthAlphaThreshold);
+                         commandBuffer.SetGlobalVector(s_TargetSize, data.TargetSize);
+                         commandBuffer.SetGlobalFloat(s_EyeIndex, -1);
+                         commandBuffer.SetGlobalFloat(s_SplatScale, data.SplatScale);
+@@ -162,8 +182,11 @@ namespace GaussianSplatting4D.Runtime
+                             return;
+                         }
+                         var mrt = new RenderTargetIdentifier[] { data.GaussianSplatRT, data.GaussianSplatDepthRT };
+-                        var depthTarget = data.CompositeFlipY ? (RenderTargetIdentifier)data.OwnDepth : (RenderTargetIdentifier)data.SourceDepth;
+-                        CoreUtils.SetRenderTarget(commandBuffer, mrt, depthTarget, data.CompositeFlipY ? ClearFlag.All : ClearFlag.Color, Color.clear);
++                        // AB16 7.2 (D9) : en mode corrige, l'attache de profondeur est celle de la camera des que l'on
++                        // n'est pas en stereo — c'est le meme montage que le chemin RenderTexture, qui occlute deja
++                        // correctement ; seule la rangee de rasterisation differe (miroir ci-dessus).
++                        var depthTarget = data.UseOwnDepth ? (RenderTargetIdentifier)data.OwnDepth : (RenderTargetIdentifier)data.SourceDepth;
++                        CoreUtils.SetRenderTarget(commandBuffer, mrt, depthTarget, data.UseOwnDepth ? ClearFlag.All : ClearFlag.Color, Color.clear);
+                         // Une composition par groupe d'objets de meme mode de melange (m_SRGBBlending), du plus lointain
+                         // au plus proche. Un seul groupe dans le cas habituel : rendu identique a l'unique composition d'avant.
+                         var system = Gaussian4DSplatRenderSystem.instance;
+@@ -181,6 +204,9 @@ namespace GaussianSplatting4D.Runtime
+                             Blitter.BlitCameraTexture(commandBuffer, data.GaussianSplatRT, data.SourceTexture, matComposite, 0);
+                             commandBuffer.EndSample(Gaussian4DSplatRenderSystem.s_ProfCompose);
+                         }
++                        // AB16 7.2 (D9) : remise a zero — le shader des splats est partage avec le chemin 3D, qui ne doit
++                        // jamais heriter du miroir de rangee a l'image suivante.
++                        commandBuffer.SetGlobalFloat(s_SplatFlipY, 0f);
+                     });
+                 }
+ 
+@@ -189,7 +215,10 @@ namespace GaussianSplatting4D.Runtime
+                     var sh = Shader.Find("Hidden/Gaussian Splatting/DepthWrite");
+                     if (sh != null) s_depthWriteMat = CoreUtils.CreateEngineMaterial(sh);
+                 }
+-                if (s_depthWriteMat != null && !stereo && !compositeFlipY)   // stereo : ecrit oeil par oeil dans RenderStereo
++                // AB16 7.2 (D9) : la profondeur des splats 4D est de nouveau ecrite dans celle de la camera en mode
++                // corrige — la rangee de la cible de profondeur des splats et celle de la camera sont desormais les
++                // memes, ce qui etait precisement faux dans le cas retourne (d'ou l'impasse d'origine).
++                if (s_depthWriteMat != null && !stereo && (!compositeFlipY || depthFix))   // stereo : ecrit oeil par oeil dans RenderStereo
+                 {
+                     using (var depthBuilder = renderGraph.AddRasterRenderPass<DepthPassData>("Gaussian4DSplatDepthWrite", out DepthPassData dpd))
+                     {
+@@ -261,6 +290,15 @@ namespace GaussianSplatting4D.Runtime
+             }
+         }
+ 
++        // AB16 Phase 7.2 (D9) : interrupteur de verification du correctif d'occlusion mixte 3DGS/4DGS.
++        //   true  (defaut) : la profondeur de la scene — objets opaques et splats 3D statiques ecrits par
++        //                    GaussianSplatDepthWrite — sert de test aux gaussiennes 4D. La rasterisation des
++        //                    gaussiennes est miroitee en Y pour s'aligner sur les rangees de cette profondeur.
++        //   false          : comportement d'origine (profondeur privee videe + ecriture de profondeur
++        //                    supprimee quand la cible est le backbuffer). Conserve pour l'A/B et pour revenir
++        //                    en arriere sans recompilation.
++        // Porte par Gaussian4DSplatRenderer (classe publique) : cette classe de feature est interne.
++
+         // vues hors ecran (Gaussian4DSplatRenderer.offscreenViews) : une fois par image, avant les opaques de la camera
+         class OffscreenPass : ScriptableRenderPass
+         {
+@@ -281,6 +319,8 @@ namespace GaussianSplatting4D.Runtime
+                 {
+                     var cmd = CommandBufferHelpers.GetNativeCommandBuffer(context.cmd);
+                     if (data.Stereo) data.CameraData.xr.StopSinglePass(cmd);
++                    // AB16 7.2 (D9) : ces vues ne doivent pas heriter du miroir de rangee de la passe principale.
++                    cmd.SetGlobalFloat(GSRenderPass.s_SplatFlipY, 0f);
+                     var system = Gaussian4DSplatRenderSystem.instance;
+                     int n = system.ActiveSplatCount;
+                     foreach (var v in Gaussian4DSplatRenderer.offscreenViews)
+@@ -291,6 +331,7 @@ namespace GaussianSplatting4D.Runtime
+                         var ev = new EyeView { view = v.view, gpuProjection = GL.GetGPUProjectionMatrix(v.projection, true),
+                                                position = v.view.inverse.GetColumn(3), screenSize = new Vector2(w, h) };
+                         cmd.SetGlobalVector(s_TargetSize, new Vector4(w, h, 0, 0));
++                        cmd.SetGlobalFloat(GSRenderPass.s_DepthAlphaThreshold, Gaussian4DSplatRenderer.AB16DepthAlphaThreshold);
+                         cmd.SetRenderTarget(new RenderTargetIdentifier[] { v.target, s_AuxDepth }, v.target.depthBuffer);
+                         cmd.ClearRenderTarget(true, true, Color.clear);
+                         system.DrawSplatsForEye(data.CameraData.camera, cmd, 0, n, ev);
+diff --git a/Runtime/GaussianSplatURPFeature.cs b/Runtime/GaussianSplatURPFeature.cs
+index 5473412..4210d96 100644
+--- a/Runtime/GaussianSplatURPFeature.cs
++++ b/Runtime/GaussianSplatURPFeature.cs
+@@ -30,6 +30,8 @@ namespace GaussianSplatting4D.Runtime
+             static readonly int s_gaussianSplatRT = Shader.PropertyToID(GaussianSplatRTName);
+             static readonly int s_gaussianSplatDepthRT = Shader.PropertyToID(GaussianSplatDepthRTName);
+             static readonly int s_CompositeFlipY = Shader.PropertyToID("_GaussianSplatCompositeFlipY");
++            internal static readonly int s_SplatFlipY = Shader.PropertyToID("_GaussianSplatFlipY");
++            static readonly int s_DepthAlphaThreshold = Shader.PropertyToID("_GaussianSplatDepthAlphaThreshold");
+ 
+             class PassData
+             {
+@@ -39,6 +41,9 @@ namespace GaussianSplatting4D.Runtime
+                 internal TextureHandle GaussianSplatRT;
+                 internal TextureHandle GaussianSplatDepthRT;
+                 internal bool CompositeFlipY;   // image finale de la camera (orientation d'ecran) : lignes retournees
++                // AB16 Phase 7.2b (D10) : vrai = on miroite la rasterisation des splats pour l'aligner sur la
++                // profondeur de la camera (orientation ecran) au lieu de retourner les lignes a la composition.
++                internal bool DepthFix;
+             }
+             class DepthPassData
+             {
+@@ -84,6 +89,16 @@ namespace GaussianSplatting4D.Runtime
+                     passData.GaussianSplatRT = textureHandle;
+                     passData.GaussianSplatDepthRT = depthRtHandle;
+                     passData.CompositeFlipY = compositeFlipY;
++                    // AB16 7.2b (D10) : meme correctif que cote 4D, applique a la voie 3D.
++                    // L'image des splats 3D est en orientation TEXTURE ; la profondeur de la camera, elle, est en
++                    // orientation ECRAN des que la camera ecrit dans l'image finale. Consequence, avant ce
++                    // correctif : (a) la profondeur ecrite dans la camera etait miroir (l'acteur 4D etait teste
++                    // contre le decor d'en face -> l'occlusion changeait quand on tournait la camera), et
++                    // (b) les splats 3D eux-memes etaient testes contre la profondeur opaque miroir.
++                    // On miroite donc la rasterisation (le centre et les deux axes miroitent ensemble, l'ellipse
++                    // garde sa forme) et on supprime le retournement de composition : le resultat est identique
++                    // a l'image pres, mais toutes les rangees sont desormais coherentes.
++                    passData.DepthFix = Gaussian4DSplatRenderer.AB16DepthTestFix;
+ 
+                     builder.UseTexture(activeColor, AccessFlags.ReadWrite);
+                     builder.UseTexture(activeDepth);
+@@ -98,11 +113,19 @@ namespace GaussianSplatting4D.Runtime
+                         commandBuffer.SetGlobalTexture(s_gaussianSplatDepthRT, data.GaussianSplatDepthRT);
+                         var mrt = new RenderTargetIdentifier[] { data.GaussianSplatRT, data.GaussianSplatDepthRT };
+                         CoreUtils.SetRenderTarget(commandBuffer, mrt, data.SourceDepth, ClearFlag.Color, Color.clear);
++                        // AB16 7.2b (D10) : miroir de rasterisation quand on est en cible finale et en mode corrige.
++                        bool mirrorRows = data.CompositeFlipY && data.DepthFix;
++                        commandBuffer.SetGlobalFloat(s_SplatFlipY, mirrorRows ? 1f : 0f);
++                        // AB16 7.2c : seuil d'ecriture de profondeur (proxy d'occlusion)
++                        commandBuffer.SetGlobalFloat(s_DepthAlphaThreshold, Gaussian4DSplatRenderer.AB16DepthAlphaThreshold);
+                         Material matComposite = GaussianSplatRenderSystem.instance.SortAndRenderSplats(data.CameraData.camera, commandBuffer);
+                         commandBuffer.BeginSample(GaussianSplatRenderSystem.s_ProfCompose);
+-                        commandBuffer.SetGlobalFloat(s_CompositeFlipY, data.CompositeFlipY ? 1f : 0f);
++                        // Le retournement de composition (D8) ne sert plus quand les rangees sont deja alignees.
++                        commandBuffer.SetGlobalFloat(s_CompositeFlipY, (data.CompositeFlipY && !data.DepthFix) ? 1f : 0f);
+                         Blitter.BlitCameraTexture(commandBuffer, data.GaussianSplatRT, data.SourceTexture, matComposite, 0);
+                         commandBuffer.EndSample(GaussianSplatRenderSystem.s_ProfCompose);
++                        // remise a zero : le shader des splats est partage avec la voie 4D
++                        commandBuffer.SetGlobalFloat(s_SplatFlipY, 0f);
+                     });
+                 }
+ 
+@@ -114,6 +137,10 @@ namespace GaussianSplatting4D.Runtime
+                 }
+                 if (s_depthWriteMat != null)
+                 {
++                    // AB16 7.2b (D10) : plus besoin de miroir ici. En mode corrige la rasterisation des splats est
++                    // deja alignee sur les rangees ecran, donc LOAD(rt, px) et la profondeur camera partagent le
++                    // meme repertoires de lignes ; en mode non corrige, on est exactement dans le comportement
++                    // d'origine (image texture + profondeur ecran), qui n'a jamais ete lu par personne.
+                     using (var depthBuilder = renderGraph.AddRasterRenderPass<DepthPassData>("GaussianSplatDepthWrite", out DepthPassData dpd))
+                     {
+                         dpd.SplatDepthRT = depthRtHandle;
+diff --git a/Shaders/RenderGaussianSplats.shader b/Shaders/RenderGaussianSplats.shader
+index 43c972f..448db98 100644
+--- a/Shaders/RenderGaussianSplats.shader
++++ b/Shaders/RenderGaussianSplats.shader
+@@ -35,6 +35,20 @@ StructuredBuffer<SplatViewData> _SplatViewData;
+ ByteAddressBuffer _SplatSelectedBits;
+ uint _SplatBitsValid;
+ float4 _Gaussian4DTargetSize;   // taille de l'image des gaussiennes (passe URP 4D) ; 0 = _ScreenParams
++// AB16 Phase 7.2 (D9) : alignement de la rangee de rasterisation sur celle de la profondeur de la camera.
++// Une camera qui ecrit directement dans le backbuffer (Game view, D3D) rasterise la scene avec la projection
++// retournee, alors que les gaussiennes 4D sont dessinees avec GL.GetGPUProjectionMatrix(proj, true) : les deux
++// jeux de rangees sont en miroir et la profondeur de la scene ne peut pas servir au test de profondeur (le
++// chemin 4D la remplacait donc par une profondeur privee videe, ce qui supprimait toute occlusion).
++// Le miroir est applique APRES l'ajout du quad : le centre et les deux axes miroitent ensemble, donc l'ellipse
++// garde exactement sa forme et sa taille ; seule sa rangee change.
++float _GaussianSplatFlipY;   // 1 : retourner la rangee de rasterisation (cible finale / backbuffer)
++// AB16 Phase 7.2c : seuil d'alpha au-dela duquel un splat ecrit sa profondeur dans le proxy d'occlusion.
++// A 0.5 (valeur d'origine), les bords de splat (alpha < 0.5) ne participent pas : l'acteur 4D apparait
++// en pointille dans les trous, le long des silhouettes. L'abaisser bouche ces trous, au prix d'un
++// durcissement de l'occlusion par les surfaces translucides. Reglable sans recompiler (voir
++// Gaussian4DSplatRenderer.AB16DepthAlphaThreshold).
++float _GaussianSplatDepthAlphaThreshold;
+ 
+ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
+ {
+@@ -78,6 +92,9 @@ v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
+ 		}
+ 	}
+ 	FlipProjectionIfBackbuffer(o.vertex);
++	// AB16 Phase 7.2 (D9) : miroir de rangee (voir la declaration de _GaussianSplatFlipY).
++	if (_GaussianSplatFlipY > 0.5)
++		o.vertex.y = -o.vertex.y;
+     return o;
+ }
+ 
+@@ -116,7 +133,10 @@ FragOut frag (v2f i)
+ 
+     half4 res = half4(i.col.rgb * alpha, alpha);
+     fo.color = res;
+-    fo.depth = (alpha > 0.5) ? i.vertex.z : 0.0;
++    // AB16 Phase 7.2c : seuil reglable (0.5 = comportement d'origine). Un splat n'ecrit sa profondeur que
++    // s'il est suffisamment opaque ici ; abaisser le seuil bouche les trous en pointille le long des bords.
++    float depthThreshold = _GaussianSplatDepthAlphaThreshold > 0.001 ? _GaussianSplatDepthAlphaThreshold : 0.5;
++    fo.depth = (alpha > depthThreshold) ? i.vertex.z : 0.0;
+     return fo;
+ }
+ ENDCG

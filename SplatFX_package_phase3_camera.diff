@@ -1,0 +1,54 @@
+diff --git a/Runtime/Gaussian4DSplatRenderer.cs b/Runtime/Gaussian4DSplatRenderer.cs
+index 9295062..0e8e167 100644
+--- a/Runtime/Gaussian4DSplatRenderer.cs
++++ b/Runtime/Gaussian4DSplatRenderer.cs
+@@ -229,7 +229,9 @@ namespace GaussianSplatting4D.Runtime
+ 
+                 // SplatFX : modulation de visibilite par gaussienne, entre le calcul de vue
+                 // (position a l'instant courant + alpha) et le dessin. Aucun cout si non utilise.
+-                SplatFXHook.afterViewData4D?.Invoke(cmb, gs, gs.FXViewDataBuffer, gs.FXPosDisplacedBuffer, gs.splatCount);
++                // La camera est transmise pour que l'abonne puisse reconstruire une covariance
++                // projetee exacte (distance focale, _MatrixMV) - voir SplatFXHook.cs.
++                SplatFXHook.afterViewData4D?.Invoke(cmb, gs, cam, gs.FXViewDataBuffer, gs.FXPosDisplacedBuffer, gs.splatCount);
+ 
+                 // draw
+                 int indexCount = 6;
+diff --git a/Runtime/SplatFXHook.cs b/Runtime/SplatFXHook.cs
+index 21484d2..9426a3c 100644
+--- a/Runtime/SplatFXHook.cs
++++ b/Runtime/SplatFXHook.cs
+@@ -10,9 +10,16 @@
+ // Point d'appel : Gaussian4DSplatRenderSystem.RenderSplatObject, juste apres
+ // CalcViewData (qui vient d'ecrire _SplatViewData et _SplatPosDisplaced pour
+ // l'instant courant) et juste avant DrawProcedural. L'abonne recoit donc, pour
+-// chaque objet de splats, les buffers deja remplis et peut moduler l'alpha par
+-// gaussienne (ex. Radial Reveal) dans le meme CommandBuffer, sans changer
+-// l'ordre de rendu ni le rendu d'origine.
++// chaque objet de splats, les buffers deja remplis et peut :
++//   - moduler l'alpha par gaussienne (Radial Reveal) ;
++//   - deplacer le centre et reecrire la covariance projetee (Particle Morph,
++//     Materialize, Wind Disintegration) dans le meme CommandBuffer, sans changer
++//     l'ordre de rendu ni le rendu d'origine.
++//
++// La camera est transmise depuis la revision Phase 3 : sans elle, l'abonne ne peut
++// pas obtenir la distance focale (donc la taille en pixels) ni _MatrixMV, qui sont
++// necessaires pour reecrire une covariance projetee de facon exacte. Elle est
++// gratuite a passer (deja en parametre de RenderSplatObject).
+ //
+ // Desabonnement : retirer le handler de afterViewData4D. Le rendu redevient
+ // alors strictement identique a celui d'avant l'ajout de ce fichier.
+@@ -30,12 +37,14 @@ namespace GaussianSplatting4D.Runtime
+         /// </summary>
+         /// <param name="cmd">CommandBuffer de la passe en cours (ordre garanti).</param>
+         /// <param name="renderer">L'objet de splats 4D en cours de dessin.</param>
++        /// <param name="cam">Camera pour laquelle cette passe est calculee.</param>
+         /// <param name="viewData">Buffer _SplatViewData (SplatViewData, 40 octets), deja rempli.</param>
+         /// <param name="posDisplaced">Buffer _SplatPosDisplaced (float3, espace objet, instant courant).</param>
+         /// <param name="splatCount">Nombre de gaussiennes de l'objet.</param>
+         public delegate void AfterViewDataHandler(
+             CommandBuffer cmd,
+             Gaussian4DSplatRenderer renderer,
++            Camera cam,
+             GraphicsBuffer viewData,
+             GraphicsBuffer posDisplaced,
+             int splatCount);

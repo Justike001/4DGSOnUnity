@@ -88,6 +88,35 @@ namespace SplatFX
             Manual = 1,
         }
 
+        /// <summary>Forme active du modificateur de particules (Phase 3).</summary>
+        public enum ParticleForm
+        {
+            /// <summary>Aucun modificateur : rendu strictement d'origine.</summary>
+            Original = 0,
+            /// <summary>E1 : la gaussienne devient une petite particule quasi spherique.</summary>
+            ParticleMorph = 1,
+            /// <summary>E2 : des particules dispersees convergent vers le personnage.</summary>
+            Materialize = 2,
+            /// <summary>E3 : le personnage se dissout en particules emportees par le vent.</summary>
+            WindDisintegration = 3,
+        }
+
+        public enum ParticleColorMode
+        {
+            /// <summary>Conserve la couleur SH d'origine (evaluee par le paquet).</summary>
+            Original = 0,
+            /// <summary>Teinte uniforme pour les particules, retour a l'original en fin de morph.</summary>
+            Tint = 1,
+        }
+
+        /// <summary>Distribution initiale des particules pour E2.</summary>
+        public enum ParticleScatterMode
+        {
+            Radial = 0,
+            Vertical = 1,
+            Vortex = 2,
+        }
+
         [Header("Cible")]
         [Tooltip("Renderer a moduler. Vide : pris sur le meme GameObject.")]
         public Gaussian4DSplatRenderer target;
@@ -200,6 +229,90 @@ namespace SplatFX
         [Tooltip("Vide : charge depuis Resources/SplatFXPositionField.")]
         public ComputeShader positionFieldShader;
 
+        // ------------------------------------------------------------------ Particules (Phase 3)
+
+        [Header("Particules (E1 / E2 / E3)")]
+        [Tooltip("Forme active. Original : aucun noyau envoye, rendu strictement d'origine.")]
+        public ParticleForm particleForm = ParticleForm.Original;
+
+        [Range(0f, 1f)]
+        [Tooltip("Avancement de la forme active. 0 et 1 doivent etre des etats stables.\n" +
+                 "E1 : 0 = gaussienne d'origine, 1 = particules.\n" +
+                 "E2 : 0 = particules dispersees, 1 = personnage d'origine.\n" +
+                 "E3 : 0 = personnage d'origine, 1 = dissous.")]
+        public float particleProgress = 0f;
+
+        [Min(1e-4f)]
+        [Tooltip("Rayon de la particule en metres (rayon de la gaussienne 3D isotrope cible).")]
+        public float particleRadius = 0.012f;
+
+        [Range(0f, 1f)]
+        [Tooltip("Retire l'anisotropie de la forme d'origine a surface constante. " +
+                 "0 = la gaussienne garde son elongation, 1 = forme spherisee.")]
+        public float particleIsotropy = 1f;
+
+        [Range(0f, 1f)]
+        [Tooltip("Opacite cible des particules (1 = inchangee).")]
+        public float particleOpacity = 1f;
+
+        [Range(0f, 1f)]
+        [Tooltip("Compense la perte de couverture quand les particules retrecissent. " +
+                 "0 = aucune compensation (le corps devient translucide), 1 = energie preservee.")]
+        public float particleCoverageComp = 0.85f;
+
+        [Tooltip("Couleur des particules.")]
+        public ParticleColorMode particleColorMode = ParticleColorMode.Original;
+
+        [Tooltip("Teinte appliquee quand Color Mode = Tint.")]
+        public Color particleTint = new Color(0.55f, 0.85f, 1f, 1f);
+
+        [Range(0f, 1f)]
+        [Tooltip("Etalement des delais par gaussienne : 0 = tout en meme temps, " +
+                 "1 = depart tres progressif (aucune gaussienne ne reste en arriere).")]
+        public float particleStagger = 0.35f;
+
+        [Range(0.05f, 1f)]
+        [Tooltip("Fraction de gaussiennes conservees (hash stable sur l'index : " +
+                 "aucun scintillement). 1 = toutes.")]
+        public float particleDensity = 1f;
+
+        [Range(0f, 1f)]
+        [Tooltip("Melange les deux etages du delai : 0 = par groupe d'index (paquets " +
+                 "coherents), 1 = par gaussienne (bruit fin).")]
+        public float particleColumnJitter = 0.5f;
+
+        [Header("Materialize (E2)")]
+        [Tooltip("Distribution initiale des particules.")]
+        public ParticleScatterMode scatterMode = ParticleScatterMode.Radial;
+
+        [Min(0f)]
+        [Tooltip("Distance de dispersion des particules en metres.")]
+        public float scatterDistance = 0.5f;
+
+        [Min(0f)]
+        [Tooltip("Amplitude relative du bruit de direction (fraction de la distance).")]
+        public float noiseStrength = 0.35f;
+
+        [Header("Wind Disintegration (E3)")]
+        [Tooltip("Direction du vent (monde).")]
+        public Vector3 windDirection = Vector3.right;
+
+        [Min(0f)]
+        [Tooltip("Distance de balayage du vent en metres.")]
+        public float windScatterDistance = 0.5f;
+
+        [Min(0.01f)]
+        [Tooltip("Courbe de fondu le long de la dissolution : 1 = lineaire, >1 = tardif, <1 = tot.")]
+        public float dissolveFadeCurve = 1f;
+
+        [Range(0f, 1f)]
+        [Tooltip("De combien l'opacite baisse a la fin de la dissolution. " +
+                 "1 = les particules disparaissent completement, 0 = elles restent visibles.")]
+        public float dissolveFadeAmount = 0.8f;
+
+        [Tooltip("Vide : charge depuis Resources/SplatFXParticleMorph.")]
+        public ComputeShader particleMorphShader;
+
         // ------------------------------------------------------------------ shader ids
 
         static readonly int kSplatViewData = Shader.PropertyToID("_SplatViewData");
@@ -239,6 +352,29 @@ namespace SplatFX
 
         static readonly int kFXProbeOut = Shader.PropertyToID("_FXProbeOut");
 
+        // Particules (Phase 3)
+        static readonly int kFXMatrixMV = Shader.PropertyToID("_FXMatrixMV");
+        static readonly int kFXScreenParams = Shader.PropertyToID("_FXScreenParams");
+        static readonly int kFXPMForm = Shader.PropertyToID("_FXPMForm");
+        static readonly int kFXPMProgress = Shader.PropertyToID("_FXPMProgress");
+        static readonly int kFXPMStagger = Shader.PropertyToID("_FXPMStagger");
+        static readonly int kFXPMColumnJitter = Shader.PropertyToID("_FXPMColumnJitter");
+        static readonly int kFXPMRadius = Shader.PropertyToID("_FXPMRadius");
+        static readonly int kFXPMIsotropy = Shader.PropertyToID("_FXPMIsotropy");
+        static readonly int kFXPMOpacity = Shader.PropertyToID("_FXPMOpacity");
+        static readonly int kFXPMCoverageComp = Shader.PropertyToID("_FXPMCoverageComp");
+        static readonly int kFXPMColorMode = Shader.PropertyToID("_FXPMColorMode");
+        static readonly int kFXPMTint = Shader.PropertyToID("_FXPMTint");
+        static readonly int kFXPMScatterDist = Shader.PropertyToID("_FXPMScatterDist");
+        static readonly int kFXPMNoise = Shader.PropertyToID("_FXPMNoise");
+        static readonly int kFXPMWindDir = Shader.PropertyToID("_FXPMWindDir");
+        static readonly int kFXPMAxis = Shader.PropertyToID("_FXPMAxis");
+        static readonly int kFXPMFadeCurve = Shader.PropertyToID("_FXPMFadeCurve");
+        static readonly int kFXPMScatterMode = Shader.PropertyToID("_FXPMScatterMode");
+        static readonly int kFXPMDensity = Shader.PropertyToID("_FXPMDensity");
+        static readonly int kFXPMFadeAmount = Shader.PropertyToID("_FXPMFadeAmount");
+        static readonly int kFXPMOriginWS = Shader.PropertyToID("_FXPMOriginWS");
+
         const string kRadialKernel = "CSRadialReveal";
         const string kMeasureKernel = "CSMeasureCoverage";
         const string kResetCoverageKernel = "CSResetCoverage";
@@ -246,6 +382,7 @@ namespace SplatFX
         const string kBuildHistogramKernel = "CSBuildHistogram";
         const string kResolveRadiusKernel = "CSResolveRadius";
         const string kFieldKernel = "CSPositionField";
+        const string kMorphKernel = "CSParticleMorph";
         const string kProbeKernel = "CSProbeClip";
         const string kResetProbeKernel = "CSResetProbe";
 
@@ -258,6 +395,7 @@ namespace SplatFX
         int _buildHistogramKernel = -1;
         int _resolveRadiusKernel = -1;
         int _fieldKernel = -1;
+        int _morphKernel = -1;
 
         bool _registered;
 
@@ -296,6 +434,8 @@ namespace SplatFX
                 coverageShader = Resources.Load<ComputeShader>("SplatFXCoverage");
             if (positionFieldShader == null)
                 positionFieldShader = Resources.Load<ComputeShader>("SplatFXPositionField");
+            if (particleMorphShader == null)
+                particleMorphShader = Resources.Load<ComputeShader>("SplatFXParticleMorph");
 
             _radialKernel = FindKernel(radialRevealShader, kRadialKernel);
             _measureKernel = FindKernel(coverageShader, kMeasureKernel);
@@ -304,12 +444,33 @@ namespace SplatFX
             _buildHistogramKernel = FindKernel(coverageShader, kBuildHistogramKernel);
             _resolveRadiusKernel = FindKernel(coverageShader, kResolveRadiusKernel);
             _fieldKernel = FindKernel(positionFieldShader, kFieldKernel);
+            _morphKernel = FindKernel(particleMorphShader, kMorphKernel);
 
             _coverageNeedsReset = true;
             _lastRealtime = Time.realtimeSinceStartup;
 
             SplatFXHook.afterViewData4D += OnAfterViewData;
             _registered = true;
+
+            RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+        }
+
+        // La camera en cours de rendu, sans modifier le paquet : RenderPipelineManager
+        // est une API publique d'Unity, appelee pour chaque camera juste avant que le
+        // pipeline ne soumette ses passes (donc avant la passe des splats). Le hook
+        // n'a pas a la recevoir, et la Scene View obtient la bonne matrice elle aussi.
+        Camera _activeCamera;
+
+        void OnBeginCameraRendering(ScriptableRenderContext ctx, Camera cam) => _activeCamera = cam;
+
+        Camera ActiveCamera
+        {
+            get
+            {
+                if (_activeCamera != null) return _activeCamera;
+                if (Camera.current != null) return Camera.current;
+                return Camera.main;
+            }
         }
 
         void OnDisable()
@@ -319,6 +480,8 @@ namespace SplatFX
                 SplatFXHook.afterViewData4D -= OnAfterViewData;
                 _registered = false;
             }
+            RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+            _activeCamera = null;
             ReleaseBuffers();
             _blend = 0f;
         }
@@ -460,28 +623,107 @@ namespace SplatFX
                                && coverageShader != null && _measureKernel >= 0;
             bool revealOn = enable && _radialKernel >= 0 && radialRevealShader != null;
             bool fieldOn = _fieldKernel >= 0 && positionFieldShader != null && EffectiveBlend > 1e-4f;
+            bool morphOn = particleForm != ParticleForm.Original
+                           && _morphKernel >= 0 && particleMorphShader != null;
 
             // Sonde armee : elle part dans le meme CommandBuffer que le rendu, seule
             // facon d'obtenir la bonne UNITY_MATRIX_VP.
             if (_probeArmed)
                 DispatchProbe(cmd, viewData, posDisplaced, count, o2w);
 
-            if (!revealOn && !fieldOn)
+            if (!revealOn && !fieldOn && !morphOn)
                 return;
 
             // 1) Champ de position : ecrit la position deplacee + corrige le clip.
             if (fieldOn)
                 DispatchPositionField(cmd, viewData, posDisplaced, count, o2w, w2o);
 
-            // 2) Couverture mesuree : APRES le champ de position, pour que les bornes
+            // 2) Particules (E1 morph / E2 materialize / E3 wind) : lit la position
+            //    eventuellement deja deplacee par le champ, donc les deux se composent.
+            if (morphOn)
+                DispatchParticleMorph(cmd, ActiveCamera, viewData, posDisplaced, count, o2w, w2o);
+
+            // 3) Couverture mesuree : APRES position et particules, pour que les bornes
             //    correspondent exactement a la geometrie reellement dessinee.
             if (wantMeasure && revealOn)
                 DispatchCoverage(cmd, viewData, posDisplaced, count, centerWS, o2w);
 
-            // 3) Radial Reveal : masque la geometrie reellement dessinee.
+            // 4) Radial Reveal : masque la geometrie reellement dessinee.
             if (revealOn)
                 DispatchReveal(cmd, viewData, posDisplaced, count, centerWS, boxRadius,
                                o2w, wantMeasure ? 1 : 0);
+        }
+
+        /// <summary>
+        /// E1/E2/E3. Reecrit la covariance projetee et, pour E2/E3, la position.
+        /// </summary>
+        void DispatchParticleMorph(CommandBuffer cmd, Camera cam, GraphicsBuffer viewData,
+            GraphicsBuffer posDisplaced, int count, Matrix4x4 o2w, Matrix4x4 w2o)
+        {
+            if (cam == null)
+                return;
+
+            // Memes valeurs que celles utilisees par CSCalcViewData, sinon la
+            // covariance projetee serait a la mauvaise echelle.
+            Matrix4x4 mv = cam.worldToCameraMatrix * o2w;
+            Vector4 screenPar = new Vector4(cam.pixelWidth, cam.pixelHeight, 0f, 0f);
+
+            Vector3 originWS = GetInteractionOriginWS();
+
+            cmd.BeginSample("SplatFX.ParticleMorph");
+            cmd.SetComputeBufferParam(particleMorphShader, _morphKernel, kSplatViewData, viewData);
+            cmd.SetComputeBufferParam(particleMorphShader, _morphKernel, kSplatPosDisplaced, posDisplaced);
+            cmd.SetComputeMatrixParam(particleMorphShader, kFXObjectToWorld, o2w);
+            cmd.SetComputeMatrixParam(particleMorphShader, kFXWorldToObject, w2o);
+            cmd.SetComputeMatrixParam(particleMorphShader, kFXMatrixMV, mv);
+            cmd.SetComputeVectorParam(particleMorphShader, kFXScreenParams, screenPar);
+
+            cmd.SetComputeIntParam(particleMorphShader, kFXPMForm, FormToShaderIndex(particleForm));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMProgress, Mathf.Clamp01(particleProgress));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMStagger, Mathf.Clamp01(particleStagger));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMColumnJitter, Mathf.Clamp01(particleColumnJitter));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMRadius, Mathf.Max(1e-4f, particleRadius));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMIsotropy, Mathf.Clamp01(particleIsotropy));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMOpacity, Mathf.Clamp01(particleOpacity));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMCoverageComp, Mathf.Clamp01(particleCoverageComp));
+            cmd.SetComputeIntParam(particleMorphShader, kFXPMColorMode,
+                particleColorMode == ParticleColorMode.Tint ? 1 : 0);
+            Color tint = particleTint;
+            cmd.SetComputeVectorParam(particleMorphShader, kFXPMTint,
+                new Vector4(tint.r, tint.g, tint.b, tint.a));
+            // La distance de dispersion depend de la forme : E3 a sa propre distance de
+            // balayage (Wind Scatter Distance), E2 utilise Scatter Distance.
+            float dist = particleForm == ParticleForm.WindDisintegration
+                ? windScatterDistance
+                : scatterDistance;
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMScatterDist, Mathf.Max(0f, dist));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMNoise, Mathf.Max(0f, noiseStrength));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMDensity, Mathf.Clamp(particleDensity, 0.001f, 1f));
+            Vector3 wind = windDirection.sqrMagnitude > 1e-8f ? windDirection.normalized : Vector3.right;
+            cmd.SetComputeVectorParam(particleMorphShader, kFXPMWindDir,
+                new Vector4(wind.x, wind.y, wind.z, 0f));
+            Vector3 axis = vortexAxis.sqrMagnitude > 1e-8f ? vortexAxis.normalized : Vector3.up;
+            cmd.SetComputeVectorParam(particleMorphShader, kFXPMAxis,
+                new Vector4(axis.x, axis.y, axis.z, 0f));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMFadeCurve, Mathf.Max(0.01f, dissolveFadeCurve));
+            cmd.SetComputeFloatParam(particleMorphShader, kFXPMFadeAmount, Mathf.Clamp01(dissolveFadeAmount));
+            cmd.SetComputeIntParam(particleMorphShader, kFXPMScatterMode, (int)scatterMode);
+            cmd.SetComputeVectorParam(particleMorphShader, kFXPMOriginWS,
+                new Vector4(originWS.x, originWS.y, originWS.z, 0f));
+            cmd.SetComputeIntParam(particleMorphShader, kFXSplatCount, count);
+            cmd.DispatchCompute(particleMorphShader, _morphKernel, (count + 63) / 64, 1, 1);
+            cmd.EndSample("SplatFX.ParticleMorph");
+        }
+
+        static int FormToShaderIndex(ParticleForm f)
+        {
+            switch (f)
+            {
+                case ParticleForm.ParticleMorph: return 0;
+                case ParticleForm.Materialize: return 1;
+                case ParticleForm.WindDisintegration: return 2;
+                default: return 0;
+            }
         }
 
         /// <summary>

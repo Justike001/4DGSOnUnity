@@ -1,0 +1,397 @@
+// SplatFX - Particle Morph / Materialize / Wind Disintegration
+//
+// Trois formes d'un MEME modificateur, applique par gaussienne entre le calcul de
+// vue et le dessin :
+//
+//   E1 Particle Morph    forme de la gaussienne -> petite particule quasi spherique
+//   E2 Materialize       particules dispersees -> personnage (position, forme, alpha, couleur)
+//   E3 Wind Disintegrat  personnage -> particules emportees par le vent (reversible)
+//
+// ─────────────────────────────────────────────────────────────────────────────
+// POURQUOI CE N'EST PAS UNE SIMULATION D'ECRAN
+//
+// La covariance 2D d'une gaussienne est la projection EWA de sa covariance 3D :
+//     Sigma_2D = (J W) Sigma_3D (J W)^T
+// Cette application est LINEAIRE en Sigma_3D. Interpoler entre deux matrices de
+// covariance 2D EST donc exactement interpoler entre les deux covariances 3D
+// correspondantes : lerp(S2D(A), S2D(B)) == S2D(lerp(A, B)). On ne deplace jamais
+// un axe en espace ecran "a la main" : on remplace la matrice de covariance, puis
+// on la re-decompose avec la meme formule que DecomposeCovariance du paquet.
+//
+// L'etat "particule" est la projection d'une gaussienne 3D ISOTROPE de rayon
+// ParticleRadius (ParticleRadius^2 * I), evaluee a la position ou la particule est
+// reellement dessinee. Son ellipse est donc la vraie silhouette d'une sphere a cet
+// endroit de l'ecran (elle n'est circulaire qu'au centre de l'image - comme une
+// sphere reelle).
+//
+// La mise a l'ecart de l'anisotropie (parametre Isotropy) retire la partie
+// deviatorique de Sigma_2D a determinant constant : c'est encore une operation sur
+// la matrice de covariance, pas sur les coordonnees ecran.
+//
+// ─────────────────────────────────────────────────────────────────────────────
+// FONCTIONS RECOPIEES DU PAQUET (MIT, com.frenchtouchfactory.ithaca-4dgs)
+//
+// FXCalcCovariance2D == CalcCovariance2D de Shaders/GaussianSplatting.hlsl
+//   (lui-meme d'apres "EWA Splatting", Zwicker et al. 2002, eq. 31).
+// FXDecomposeCovariance == DecomposeCovariance de Shaders/Splat4DUtilities.compute
+//   (d'apres antimatter15/splat), branche active.
+// Elles sont recopiees plutot qu'inclues : inclure le .hlsl du paquet declarerait
+// _SplatPos/_SplatOther/_SplatSH en RWByteAddressBuffer, qu'il faudrait lier sans
+// les utiliser. Recopier evite toute ressource non liee et laisse le paquet intact.
+//
+// ─────────────────────────────────────────────────────────────────────────────
+// Aucune accumulation : la base de depart est toujours _SplatPosDisplaced, que
+// CSCalcViewData vient de reecrire a la position temporelle brute de l'instant
+// courant. Les donnees de l'asset ne sont jamais modifiees.
+
+#pragma kernel CSParticleMorph
+
+// UNITY_MATRIX_VP / UNITY_MATRIX_P ne sont pas declares par defaut dans un compute
+// shader (le paquet inclut la meme en-tete pour la meme raison).
+#include "UnityCG.cginc"
+
+// Meme disposition que SplatViewData dans GaussianSplatting.hlsl (40 octets).
+struct SplatViewData
+{
+    float4 pos;
+    float2 axis1, axis2;
+    uint2 color;   // color.x = (r<<16)|g ; color.y = (b<<16)|a  (FP16)
+};
+
+RWStructuredBuffer<SplatViewData> _SplatViewData;
+// Position objet de l'instant courant (deja eventuellement deplacee par le champ
+// de position F1-F4, qui tourne AVANT ce noyau).
+RWStructuredBuffer<float3> _SplatPosDisplaced;
+
+float4x4 _FXObjectToWorld;
+float4x4 _FXWorldToObject;
+float4x4 _FXMatrixMV;      // worldToCamera * objectToWorld (meme valeur que le paquet)
+float4 _FXScreenParams;    // (largeur, hauteur, 0, 0) - meme valeur que le paquet
+
+// Parametres communs
+uint  _FXPMForm;           // 0 morph, 1 materialize, 2 wind disintegration
+float _FXPMProgress;       // 0..1
+float _FXPMStagger;        // 0..1 etalement des delais par gaussienne
+float _FXPMColumnJitter;   // 0 = delai par groupe, 1 = delai par gaussienne
+float _FXPMRadius;         // rayon de la particule (m)
+float _FXPMIsotropy;       // 0..1 : a quel point la forme d'origine est spherisee
+float _FXPMOpacity;        // opacite cible des particules (1 = inchangee)
+float _FXPMCoverageComp;   // 0..1 : compensation de la perte de couverture
+uint  _FXPMColorMode;      // 0 = couleur d'origine, 1 = teinte
+float4 _FXPMTint;          // rgb + a
+float _FXPMScatterDist;    // distance de dispersion (m)
+float _FXPMNoise;          // amplitude relative du bruit de direction
+float3 _FXPMWindDir;       // direction du vent (monde)
+float4 _FXPMAxis;           // axe du vortex de dispersion (monde)
+float _FXPMFadeCurve;      // forme de la courbe de fondu (forme 2)
+float _FXPMFadeAmount;     // 0..1 : combien l'alpha baisse a la fin (1 = disparait)
+uint  _FXPMScatterMode;    // 0 radial, 1 vertical, 2 vortex (forme 1)
+float _FXPMDensity;        // 0..1 : fraction de gaussiennes conservees
+float4 _FXPMOriginWS;      // origine monde pour la dispersion radiale
+uint  _FXSplatCount;
+
+// ────────────────────────────── bruit deterministe ──────────────────────────────
+// Hash entier sur l'INDEX de la gaussienne. Surtout PAS un hash de position : la
+// position change a chaque image pendant la lecture, ce qui ferait scintiller les
+// particules. L'index est stable pour toute la duree de vie de l'asset.
+uint FXHash(uint x)
+{
+    x ^= x >> 16; x *= 0x7feb352du;
+    x ^= x >> 15; x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float FXHash01(uint x)
+{
+    return (float)FXHash(x) * (1.0 / 4294967295.0);
+}
+
+float3 FXHash31(uint x)
+{
+    return float3(FXHash(x), FXHash(x ^ 0x9e3779b9u), FXHash(x ^ 0x85ebca6bu));
+}
+
+// Direction unitaire pseudo-aleatoire, deterministe par index.
+float3 FXRandDir(uint idx, uint salt)
+{
+    float3 h = FXHash31(idx * 2654435761u + salt) * 2.0 - 1.0;
+    float l = length(h);
+    return l > 1e-4 ? h / l : float3(0, 1, 0);
+}
+
+// ────────────────────────── covariance : copie du paquet ──────────────────────────
+float3 FXCalcCovariance2D(float3 worldPos, float3 cov3d0, float3 cov3d1,
+                          float4x4 matrixV, float4x4 matrixP, float4 screenParams)
+{
+    float3 viewPos = mul(matrixV, float4(worldPos, 1)).xyz;
+
+    float aspect = matrixP._m00 / matrixP._m11;
+    float tanFovX = rcp(matrixP._m00);
+    float tanFovY = rcp(matrixP._m11 * aspect);
+    float limX = 1.3 * tanFovX;
+    float limY = 1.3 * tanFovY;
+    viewPos.x = clamp(viewPos.x / viewPos.z, -limX, limX) * viewPos.z;
+    viewPos.y = clamp(viewPos.y / viewPos.z, -limY, limY) * viewPos.z;
+
+    float focal = screenParams.x * matrixP._m00 / 2;
+
+    float3x3 J = float3x3(
+        focal / viewPos.z, 0, -(focal * viewPos.x) / (viewPos.z * viewPos.z),
+        0, focal / viewPos.z, -(focal * viewPos.y) / (viewPos.z * viewPos.z),
+        0, 0, 0
+    );
+    float3x3 W = (float3x3)matrixV;
+    float3x3 T = mul(J, W);
+    float3x3 V = float3x3(
+        cov3d0.x, cov3d0.y, cov3d0.z,
+        cov3d0.y, cov3d1.x, cov3d1.y,
+        cov3d0.z, cov3d1.y, cov3d1.z
+    );
+    float3x3 cov = mul(T, mul(V, transpose(T)));
+
+    cov._m00 += 0.3;
+    cov._m11 += 0.3;
+    return float3(cov._m00, cov._m01, cov._m11);
+}
+
+void FXDecomposeCovariance(float3 cov2d, out float2 v1, out float2 v2)
+{
+    float diag1 = cov2d.x, diag2 = cov2d.z, offDiag = cov2d.y;
+    float mid = 0.5f * (diag1 + diag2);
+    float radius = length(float2((diag1 - diag2) / 2.0, offDiag));
+    float lambda1 = mid + radius;
+    float lambda2 = max(mid - radius, 0.1);
+    float2 diagVec = normalize(float2(offDiag, lambda1 - diag1));
+    diagVec.y = -diagVec.y;
+    const float maxSize = 4096.0;
+    v1 = min(sqrt(2.0 * lambda1), maxSize) * diagVec;
+    v2 = min(sqrt(2.0 * lambda2), maxSize) * float2(diagVec.y, -diagVec.x);
+}
+
+// Axes (v1,v2) -> matrice de covariance 2D. Inverse exact de la decomposition :
+// DecomposeCovariance produit v1 = sqrt(2*lambda1)*e1 et v2 = sqrt(2*lambda2)*e2,
+// donc v1 v1^T + v2 v2^T = 2 * Sigma_2D.
+float3 FXAxesToCov2D(float2 v1, float2 v2)
+{
+    float2x2 m = float2x2(v1.x, v1.y, v2.x, v2.y);
+    float2x2 s = mul(m, transpose(m));      // v1 v1^T + v2 v2^T
+    return float3(s._m00, s._m01, s._m11) * 0.5;
+}
+
+// Covariance projetee d'une gaussienne 3D isotrope de rayon `r`, a `worldPos`.
+float3 FXIsotropicCov2D(float3 worldPos, float r, float4x4 matrixV, float4x4 matrixP, float4 screenParams)
+{
+    float r2 = max(r * r, 1e-10);
+    float3 c0 = float3(r2, 0.0, 0.0);
+    float3 c1 = float3(r2, 0.0, r2);
+    return FXCalcCovariance2D(worldPos, c0, c1, matrixV, matrixP, screenParams);
+}
+
+// Surface apparente (pixels^2), pour la compensation de couverture.
+float FXArea(float3 cov2d)
+{
+    return sqrt(max(cov2d.x * cov2d.z - cov2d.y * cov2d.y, 0.0));
+}
+
+// ────────────────────────────── couleur / alpha ──────────────────────────────
+void FXSetColor(inout SplatViewData v, float3 rgb, float a)
+{
+    v.color.x = (f32tof16(rgb.r) << 16) | f32tof16(rgb.g);
+    v.color.y = (f32tof16(rgb.b) << 16) | f32tof16(a);
+}
+
+void FXReadColor(uint2 c, out float3 rgb, out float a)
+{
+    rgb = float3(f16tof32(c.x >> 16), f16tof32(c.x), f16tof32(c.y >> 16));
+    a = f16tof32(c.y);
+}
+
+// Delai par gaussienne : deux etages (groupe d'index + gaussienne), d'apres le
+// "two-level stagger" de SplatXR DigitalRain. L'index est stable, donc aucun
+// scintillement d'une image a l'autre (contrairement a un hash de position).
+float FXStaggeredLocal(uint idx, float progress)
+{
+    float stag = saturate(_FXPMStagger);
+    if (stag <= 1e-5)
+        return saturate(progress);
+
+    // Etage 1 : groupes de 128 index consecutifs (les index sont regroupes par
+    // proximite spatiale dans l'asset, ce qui produit des paquets coherents).
+    float groupRand = FXHash01((idx >> 7) * 2654435761u);
+    float splatRand = FXHash01(idx * 2246822519u + 3266489917u);
+    float jitter = saturate(_FXPMColumnJitter);
+    float delay = lerp(groupRand, splatRand, jitter) * stag;
+
+    // Remise a l'echelle pour que tout le monde atteigne 1 a progress = 1.
+    return saturate((progress - delay) / max(1.0 - delay, 1e-4));
+}
+
+// ────────────────────────────── noyau ──────────────────────────────
+[numthreads(64, 1, 1)]
+void CSParticleMorph(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount)
+        return;
+
+    SplatViewData v = _SplatViewData[idx];
+    // Coupee en amont (fenetre temporelle, opacite, cutout) : ne pas ressusciter.
+    if (v.pos.w <= 0.0)
+        return;
+
+    float t = FXStaggeredLocal(idx, _FXPMProgress);
+
+    // `dev` = quantite d'ecart par rapport au rendu d'origine. Vaut 0 exactement
+    // quand la gaussienne doit etre intacte :
+    //   forme 0 (morph)       : progress 0
+    //   forme 1 (materialize) : progress 1
+    //   forme 2 (wind)        : progress 0
+    // Sortir sans rien ecrire garantit un rendu byte-identique a l'origine.
+    float dev = (_FXPMForm == 1u) ? (1.0 - t) : t;
+    if (dev <= 1e-6)
+        return;
+
+    float3 pObj = _SplatPosDisplaced[idx];
+    float3 pWS = mul(_FXObjectToWorld, float4(pObj, 1.0)).xyz;
+
+    // ── 1) position cible ────────────────────────────────────────────────
+    float3 qObj = pObj;
+
+    if (_FXPMForm == 1u)
+    {
+        // Materialize : a progress = 0 les particules sont eparpillees autour de
+        // leur position finale ; elles convergent vers la position dynamique
+        // d'origine quand progress -> 1.
+        float3 rnd = FXRandDir(idx, 17u);
+        float spread = _FXPMScatterDist * (0.35 + 0.65 * FXHash01(idx * 747796405u));
+        float3 scatterWS;
+        if (_FXPMScatterMode == 1u)          // vertical
+        {
+            scatterWS = normalize(float3(rnd.x * 0.25 + 1e-4, 1.0, rnd.z * 0.25)) * spread;
+        }
+        else if (_FXPMScatterMode == 2u)     // vortex
+        {
+            float3 axis = length(_FXPMAxis.xyz) > 1e-4 ? normalize(_FXPMAxis.xyz) : float3(0, 1, 0);
+            float3 d = pWS - _FXPMOriginWS.xyz;
+            float3 perp = d - axis * dot(d, axis);
+            float3 tang = cross(axis, perp);
+            float3 tdir = length(tang) > 1e-5 ? normalize(tang) : rnd;
+            scatterWS = (tdir * 0.75 + axis * 0.45) * spread;
+        }
+        else                                 // radial
+        {
+            float3 d = pWS - _FXPMOriginWS.xyz;
+            scatterWS = (length(d) > 1e-4 ? normalize(d) : rnd) * spread;
+        }
+        scatterWS += rnd * (_FXPMNoise * spread);
+
+        float3 scatterObj = mul(_FXWorldToObject, float4(scatterWS, 0.0)).xyz;
+        qObj = pObj + scatterObj * dev;
+    }
+    else if (_FXPMForm == 2u)
+    {
+        // Wind disintegration : balayage le long de la direction du vent, plus une
+        // dispersion par gaussienne et une legere retombee. Purement analytique,
+        // donc reversible en ramenant progress.
+        float3 wdir = length(_FXPMWindDir) > 1e-4 ? normalize(_FXPMWindDir) : float3(1, 0, 0);
+        float3 rnd = FXRandDir(idx, 23u);
+        float d = _FXPMScatterDist;
+        // Chaque gaussienne parcourt une distance differente : sans cela le corps
+        // glisserait en bloc au lieu de se disperser.
+        float travel = 0.35 + 1.15 * FXHash01(idx * 2246822519u + 1013904223u);
+        float3 offWS = wdir * (d * dev * travel)
+                     + rnd * (_FXPMNoise * d * dev)
+                     + float3(0.0, -0.12 * d, 0.0) * (dev * dev);
+        float3 offObj = mul(_FXWorldToObject, float4(offWS, 0.0)).xyz;
+        qObj = pObj + offObj;
+    }
+
+    // ── 2) forme : covariance ────────────────────────────────────────────
+    // Covariance d'origine reconstruite depuis les axes calcules par le paquet.
+    float3 covOrig = FXAxesToCov2D(v.axis1, v.axis2);
+
+    // Retrait de l'anisotropie a determinant constant (partie deviatorique -> 0).
+    float m = 0.5 * (covOrig.x + covOrig.z);
+    float keepDev = 1.0 - saturate(_FXPMIsotropy * dev);
+    float3 covShaped = float3(m + (covOrig.x - m) * keepDev,
+                              covOrig.y * keepDev,
+                              m + (covOrig.z - m) * keepDev);
+
+    // Etat particule : sphere de rayon _FXPMRadius, evaluee a la position
+    // REELLEMENT dessinee (qObj), sinon la taille en pixels serait calculee a la
+    // mauvaise profondeur pour les dispersions a grande distance.
+    float3 qWS = mul(_FXObjectToWorld, float4(qObj, 1.0)).xyz;
+    float3 covParticle = FXIsotropicCov2D(qWS, _FXPMRadius, _FXMatrixMV, UNITY_MATRIX_P, _FXScreenParams);
+
+    // dev = 1 -> etat particule ; dev = 0 -> forme d'origine.
+    float3 covNew = lerp(covShaped, covParticle, dev);
+
+    // ── 3) couleur / alpha ───────────────────────────────────────────────
+    float3 rgbOrig; float aOrig;
+    FXReadColor(v.color, rgbOrig, aOrig);
+
+    float3 rgb = rgbOrig;
+    if (_FXPMColorMode == 1u)
+        rgb = lerp(rgbOrig, _FXPMTint.rgb, dev);
+
+    float alpha;
+    if (_FXPMForm == 1u)
+    {
+        // Particules plus transparentes a l'etat disperse, opacite complete une
+        // fois le personnage reforme.
+        alpha = aOrig * lerp(saturate(_FXPMOpacity), 1.0, t);
+    }
+    else if (_FXPMForm == 2u)
+    {
+        // Fondu : FadeAmount dit de combien l'alpha baisse a la fin, FadeCurve donne
+        // la forme temporelle. Une simple puissance de (1-dev) tomberait a zero a
+        // dev = 1, ce qui ferait disparaitre les particules au lieu de les montrer
+        // dispersees : c'est pour cela que la baisse est dosee separement.
+        float shape = pow(dev, max(_FXPMFadeCurve, 0.01));
+        float fade = 1.0 - saturate(_FXPMFadeAmount) * shape;
+        alpha = aOrig * saturate(_FXPMOpacity) * fade;
+    }
+    else
+    {
+        alpha = aOrig * lerp(1.0, saturate(_FXPMOpacity), dev);
+    }
+
+    // Compensation de couverture : une particule plus petite couvre moins de
+    // pixels ; sans compensation le corps devient un nuage translucide, ce qui est
+    // un echec silencieux (les gaussiennes "disparaissent" sans que l'effet soit
+    // correct). On conserve l'energie par composition repetee.
+    if (_FXPMCoverageComp > 1e-4 && dev > 1e-4)
+    {
+        float areaOrig = max(FXArea(covOrig), 1e-4);
+        float areaNew = max(FXArea(covNew), 1e-4);
+        float ratio = clamp(areaOrig / areaNew, 1.0, 24.0);
+        float aComp = 1.0 - pow(saturate(1.0 - alpha), ratio);
+        alpha = lerp(alpha, aComp, _FXPMCoverageComp * dev);
+    }
+
+    alpha = saturate(alpha);
+
+    // Densite : on retire une fraction stable des gaussiennes (hash sur l'index,
+    // donc pas de scintillement d'une image a l'autre). Sert a alleger le nuage de
+    // particules sans changer leur taille.
+    float density = saturate(_FXPMDensity);
+    if (density < 0.999)
+    {
+        if (FXHash01(idx * 668265263u + 374761393u) > density)
+            alpha = 0.0;
+    }
+
+    FXDecomposeCovariance(covNew, v.axis1, v.axis2);
+    FXSetColor(v, rgb, alpha);
+
+    // ── 4) position : tri (image suivante) + projection (image courante) ──
+    if (length(qObj - pObj) > 1e-6)
+    {
+        _SplatPosDisplaced[idx] = qObj;
+        float3 dWorld = mul(_FXObjectToWorld, float4(qObj - pObj, 0.0)).xyz;
+        v.pos += mul(UNITY_MATRIX_VP, float4(dWorld, 0.0));
+    }
+
+    _SplatViewData[idx] = v;
+}
