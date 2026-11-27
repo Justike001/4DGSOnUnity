@@ -49,6 +49,11 @@ namespace SplatFX
         Vector2 _scroll;
         static GUIStyle s_Title, s_Section;
 
+        // T1 : on figera la simulation des que le snapshot aura ete capture, pour ne
+        // pas dependre du nombre d'images ecoulees entre le clic et la capture.
+        bool autoFreezeAfterEmit;
+        bool autoShowActor = true;
+
         void OnEnable()
         {
             if (controller == null) controller = GetComponentInChildren<SplatFXController>();
@@ -84,6 +89,13 @@ namespace SplatFX
                 if (p >= 1f) { p = 1f; autoReverse = true; }
                 else if (p <= 0f) { p = 0f; autoReverse = false; }
                 controller.particleProgress = p;
+            }
+
+            // T1 : figer des que la capture est faite (etat reproductible).
+            if (autoFreezeAfterEmit && bridge != null && bridge.HasSnapshot)
+            {
+                bridge.particlesPaused = true;
+                autoFreezeAfterEmit = false;
             }
         }
 
@@ -333,14 +345,72 @@ namespace SplatFX
         void DrawBridgeSection()
         {
             if (bridge == null) { GUILayout.Label("(aucun SplatFXParticleBridge)"); return; }
-            GUILayout.Label("Particules independantes (Bridge)", s_Section);
+            GUILayout.Label("Particules independantes (Bridge)", s_Title);
+
+            // --- Presets d'experience (T1..T4)
+            GUILayout.Label("Presets", s_Section);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("T1 Frozen", GUILayout.Height(24f))) ApplyPreset(1);
+            if (GUILayout.Button("T2 Dust", GUILayout.Height(24f))) ApplyPreset(2);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("T3 Extract", GUILayout.Height(24f))) ApplyPreset(3);
+            if (GUILayout.Button("T4 Reassemble", GUILayout.Height(24f))) ApplyPreset(4);
+            GUILayout.EndHorizontal();
+
+            // --- Mode de rendu
+            GUILayout.Label("Render Mode", s_Section);
+            GUILayout.BeginHorizontal();
+            RenderModeBtn(SplatFXParticleBridge.RenderMode.DebugSolid, "Debug Solid");
+            RenderModeBtn(SplatFXParticleBridge.RenderMode.OriginalColor, "Original");
+            RenderModeBtn(SplatFXParticleBridge.RenderMode.Emissive, "Emissive");
+            GUILayout.EndHorizontal();
+
+            // --- Emission
+            GUILayout.Label("Emission", s_Section);
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(bridge.emissionMode == SplatFXParticleBridge.EmissionMode.Burst
+                    ? "> Burst" : "Burst", GUILayout.Height(22f)))
+                bridge.emissionMode = SplatFXParticleBridge.EmissionMode.Burst;
+            if (GUILayout.Button(bridge.emissionMode == SplatFXParticleBridge.EmissionMode.Continuous
+                    ? "> Continuous (snapshot)" : "Continuous (snapshot)", GUILayout.Height(22f)))
+                bridge.emissionMode = SplatFXParticleBridge.EmissionMode.Continuous;
+            GUILayout.EndHorizontal();
+            bridge.emissionRate = S("Emission Rate (/s)", bridge.emissionRate, 0f, 5000f, "F0");
+
+            // --- Taille / opacite
+            GUILayout.Label("Aspect", s_Section);
+            bridge.particleSize = S("Particle Size (m)", bridge.particleSize, 0.002f, 0.05f, "F3");
+            bridge.particleOpacity = S("Opacity", bridge.particleOpacity, 0f, 1f, "F2");
+            bridge.alphaGain = S("Alpha Gain", bridge.alphaGain, 0f, 2f, "F2");
 
             GUILayout.BeginHorizontal();
-            CountButton(2000, "2k"); CountButton(10000, "10k");
-            CountButton(30000, "30k"); CountButton(50000, "50k");
+            if (GUILayout.Button(bridge.colorMode == SplatFXParticleBridge.ColorMode.Original
+                    ? "> Original Color" : "Original Color", GUILayout.Height(22f)))
+                bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
+            if (GUILayout.Button(bridge.colorMode == SplatFXParticleBridge.ColorMode.Tint
+                    ? "> Tint" : "Tint", GUILayout.Height(22f)))
+                bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint;
+            var prev = GUI.backgroundColor; GUI.backgroundColor = new Color(0.45f, 0.85f, 1f);
+            if (GUILayout.Button("Cyan", GUILayout.Height(22f)))
+            { bridge.tint = new Color(0.45f, 0.85f, 1f); bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint; }
+            GUI.backgroundColor = prev;
             GUILayout.EndHorizontal();
-            GUILayout.Label("actives = " + bridge.ActiveParticleCount + " / " + bridge.particleCount);
 
+            // --- Pause / acteur
+            GUILayout.Label("Controle", s_Section);
+            bridge.particlesPaused = GUILayout.Toggle(bridge.particlesPaused,
+                bridge.particlesPaused ? "Particules: PAUSE" : "Particules: actives", GUILayout.Height(22f));
+
+            var rend = controller != null && controller.target != null ? controller.target : null;
+            if (rend != null)
+            {
+                bool show = GUILayout.Toggle(rend.enabled, "Original Actor visible", GUILayout.Height(22f));
+                if (show != rend.enabled) rend.enabled = show;
+            }
+
+            // --- Actions
+            GUILayout.Label("Actions", s_Section);
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Emit", GUILayout.Height(24f))) bridge.Emit();
             if (GUILayout.Button("Extract", GUILayout.Height(24f))) bridge.Extract();
@@ -349,46 +419,120 @@ namespace SplatFX
             if (GUILayout.Button("Reassemble", GUILayout.Height(24f))) bridge.Reassemble();
             if (GUILayout.Button("Clear", GUILayout.Height(24f))) bridge.Clear();
             GUILayout.EndHorizontal();
-            GUILayout.Label("mode = " + bridge.simMode);
+            if (GUILayout.Button("Spawn Debug Particles (regression)", GUILayout.Height(24f)))
+                bridge.SpawnDebugParticles();
 
-            bridge.particleSize = S("Taille particule", bridge.particleSize, 0.002f, 0.08f, "F3");
-            bridge.alphaGain = S("Gain alpha", bridge.alphaGain, 0f, 3f, "F2");
-            bridge.lifetime = S("Lifetime (s)", bridge.lifetime, 0.2f, 15f, "F2");
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(bridge.colorMode == SplatFXParticleBridge.ColorMode.Original
-                    ? "> Originale" : "Originale", GUILayout.Height(22f)))
-                bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
-            if (GUILayout.Button(bridge.colorMode == SplatFXParticleBridge.ColorMode.Tint
-                    ? "> Teinte" : "Teinte", GUILayout.Height(22f)))
-                bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint;
-            var prev = GUI.backgroundColor; GUI.backgroundColor = new Color(0.45f, 0.85f, 1f);
-            if (GUILayout.Button("Cyan", GUILayout.Height(22f)))
-            { bridge.tint = new Color(0.45f, 0.85f, 1f); bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint; }
-            GUI.backgroundColor = prev;
-            GUILayout.EndHorizontal();
-
-            bridge.gravity = S("Gravite", bridge.gravity, 0f, 5f, "F2");
+            // --- Physique
+            GUILayout.Label("Physique", s_Section);
+            bridge.lifetime = S("Lifetime (s)", bridge.lifetime, 0.2f, 30f, "F2");
+            bridge.gravity = S("Gravity", bridge.gravity, 0f, 5f, "F2");
             bridge.drag = S("Drag", bridge.drag, 0f, 4f, "F2");
             bridge.turbulence = S("Turbulence", bridge.turbulence, 0f, 2f, "F2");
             bridge.attract = S("Attraction", bridge.attract, 0f, 30f, "F1");
-            bridge.reassembleRate = S("Vitesse reassemblage", bridge.reassembleRate, 0.1f, 12f, "F2");
+            bridge.handRadius = S("Hand Radius", bridge.handRadius, 0.1f, 3f, "F2");
             bridge.wind = new Vector3(
-                S("Vent X", bridge.wind.x, -3f, 3f, "F2"),
-                S("Vent Y", bridge.wind.y, -3f, 3f, "F2"),
-                S("Vent Z", bridge.wind.z, -3f, 3f, "F2"));
+                S("Wind X", bridge.wind.x, -3f, 3f, "F2"),
+                S("Wind Y", bridge.wind.y, -3f, 3f, "F2"),
+                S("Wind Z", bridge.wind.z, -3f, 3f, "F2"));
+
+            // --- Lecture d'etat
+            GUILayout.Label("Etat", s_Section);
+            GUILayout.Label("particules actives = " + bridge.ActiveParticleCount + " / " + bridge.particleCount);
+            GUILayout.Label("snapshot = " + (bridge.HasSnapshot ? "capture" : "aucun")
+                + "   sim t = " + bridge.SimTime.ToString("F2") + " s");
+            GUILayout.Label("temps personnage = " + PlaybackTime.ToString("F3")
+                + (IsPlaying ? "  (play)" : "  (pause)"));
+            GUILayout.Label("render = " + bridge.renderMode + "   frame " + _frameMs.ToString("F1") + " ms");
         }
 
-        void CountButton(int n, string label)
+        void RenderModeBtn(SplatFXParticleBridge.RenderMode m, string label)
         {
-            bool on = bridge.particleCount == n;
-            if (GUILayout.Button(on ? "> " + label : label, GUILayout.Height(22f)))
+            bool on = bridge.renderMode == m;
+            if (GUILayout.Button(on ? "> " + label : label, GUILayout.Height(22f))) bridge.renderMode = m;
+        }
+
+        /// <summary>Un clic = un etat complet reproductible (T1..T4).</summary>
+        public void ApplyPreset(int id)
+        {
+            if (bridge == null) return;
+            var rend = controller != null && controller.target != null ? controller.target : null;
+
+            switch (id)
             {
-                bridge.particleCount = n;
-                bridge.Clear();
+                case 1: // T1 Frozen Snapshot : 10000 gaussiennes figees, aucun mouvement
+                    if (endpointPlayer != null) SetPlaybackTime(0.5f);
+                    bridge.Clear();
+                    bridge.particleCount = 10000;
+                    bridge.particleSize = 0.005f;
+                    bridge.particleOpacity = 1f;
+                    bridge.alphaGain = 0.4f;
+                    bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
+                    bridge.renderMode = SplatFXParticleBridge.RenderMode.OriginalColor;
+                    bridge.simMode = SplatFXParticleBridge.SimMode.Liberate;
+                    bridge.wind = Vector3.zero;
+                    bridge.gravity = 0f; bridge.drag = 0f; bridge.turbulence = 0f;
+                    bridge.lifetime = 9999f;
+                    bridge.particlesPaused = false;
+                    bridge.Emit();
+                    // la simulation sera figee juste apres la capture du snapshot
+                    autoFreezeAfterEmit = true;
+                    if (rend != null) rend.enabled = false;
+                    autoShowActor = false;
+                    break;
+
+                case 2: // T2 Fine Dust : liberation fine, couleur d'origine
+                    if (endpointPlayer != null) SetPlaybackTime(0.5f);
+                    bridge.Clear();
+                    bridge.particleCount = 10000;
+                    bridge.particleSize = 0.006f;
+                    bridge.particleOpacity = 1f;
+                    bridge.alphaGain = 0.4f;
+                    bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
+                    bridge.renderMode = SplatFXParticleBridge.RenderMode.OriginalColor;
+                    bridge.simMode = SplatFXParticleBridge.SimMode.Liberate;
+                    bridge.wind = new Vector3(0.5f, 0.06f, 0f);
+                    bridge.gravity = 0.18f; bridge.drag = 0.45f; bridge.turbulence = 0.9f;
+                    bridge.lifetime = 3f;
+                    bridge.particlesPaused = false;
+                    bridge.Emit();
+                    if (rend != null) rend.enabled = true;
+                    autoShowActor = true;
+                    break;
+
+                case 3: // T3 Hand Extraction
+                    if (endpointPlayer != null) SetPlaybackTime(0.5f);
+                    bridge.Clear();
+                    bridge.particleCount = 2000;
+                    bridge.particleSize = 0.008f;
+                    bridge.particleOpacity = 1f;
+                    bridge.alphaGain = 0.55f;
+                    bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint;
+                    bridge.tint = new Color(0.45f, 0.85f, 1f);
+                    bridge.renderMode = SplatFXParticleBridge.RenderMode.Emissive;
+                    bridge.simMode = SplatFXParticleBridge.SimMode.Extract;
+                    bridge.attract = 8f; bridge.drag = 1.2f;
+                    bridge.lifetime = 30f;
+                    bridge.particlesPaused = false;
+                    if (rend != null) rend.enabled = true;
+                    autoShowActor = true;
+                    bridge.Extract();
+                    break;
+
+                case 4: // T4 Reassembly
+                    bridge.Clear();
+                    bridge.particleSize = 0.006f;
+                    bridge.alphaGain = 0.5f;
+                    bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
+                    bridge.renderMode = SplatFXParticleBridge.RenderMode.OriginalColor;
+                    bridge.simMode = SplatFXParticleBridge.SimMode.Reassemble;
+                    bridge.reassembleRate = 1.6f;
+                    bridge.lifetime = 9999f;
+                    bridge.particlesPaused = false;
+                    if (rend != null) rend.enabled = true;
+                    autoShowActor = true;
+                    break;
             }
         }
-
         void DrawSceneSection()
         {
             GUILayout.Label("Scene", s_Section);

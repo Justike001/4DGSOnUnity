@@ -161,6 +161,9 @@ namespace SplatFX
 
         public int ActiveParticleCount { get; private set; }
         public int SnapshotCapacity => particleCount;
+        /// <summary>Temps propre de la simulation de particules (independant de la timeline 4D).</summary>
+        public float SimTime => _simTime;
+        public bool HasSnapshot => _hasSnapshot;
 
         static readonly int kSnapshot = Shader.PropertyToID("_Snapshot");
         static readonly int kSnapshotCounters = Shader.PropertyToID("_SnapshotCounters");
