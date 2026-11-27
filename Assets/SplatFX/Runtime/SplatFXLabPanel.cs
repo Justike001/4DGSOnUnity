@@ -405,8 +405,12 @@ namespace SplatFX
             var rend = controller != null && controller.target != null ? controller.target : null;
             if (rend != null)
             {
-                bool show = GUILayout.Toggle(rend.enabled, "Original Actor visible", GUILayout.Height(22f));
-                if (show != rend.enabled) rend.enabled = show;
+                // Masquer via m_OpacityScale et NON via rend.enabled : desactiver le
+                // renderer declenche un chemin du paquet ou _SplatTemporal n'est pas lie
+                // ("Property (_SplatTemporal) at kernel index (2) is not set").
+                bool show = rend.m_OpacityScale > 0.5f;
+                bool want = GUILayout.Toggle(show, "Original Actor visible", GUILayout.Height(22f));
+                if (want != show) rend.m_OpacityScale = want ? 1f : 0f;
             }
 
             // --- Actions
@@ -476,7 +480,7 @@ namespace SplatFX
                     bridge.Emit();
                     // la simulation sera figee juste apres la capture du snapshot
                     autoFreezeAfterEmit = true;
-                    if (rend != null) rend.enabled = false;
+                    if (rend != null) rend.m_OpacityScale = 0f;
                     autoShowActor = false;
                     break;
 
@@ -495,7 +499,7 @@ namespace SplatFX
                     bridge.lifetime = 3f;
                     bridge.particlesPaused = false;
                     bridge.Emit();
-                    if (rend != null) rend.enabled = true;
+                    if (rend != null) rend.m_OpacityScale = 1f;
                     autoShowActor = true;
                     break;
 
@@ -513,7 +517,7 @@ namespace SplatFX
                     bridge.attract = 8f; bridge.drag = 1.2f;
                     bridge.lifetime = 30f;
                     bridge.particlesPaused = false;
-                    if (rend != null) rend.enabled = true;
+                    if (rend != null) rend.m_OpacityScale = 1f;
                     autoShowActor = true;
                     bridge.Extract();
                     break;
@@ -528,7 +532,7 @@ namespace SplatFX
                     bridge.reassembleRate = 1.6f;
                     bridge.lifetime = 9999f;
                     bridge.particlesPaused = false;
-                    if (rend != null) rend.enabled = true;
+                    if (rend != null) rend.m_OpacityScale = 1f;
                     autoShowActor = true;
                     break;
             }

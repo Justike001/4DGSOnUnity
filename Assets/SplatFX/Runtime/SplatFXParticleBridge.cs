@@ -322,9 +322,15 @@ namespace SplatFX
         public void Clear()
         {
             if (_simCs == null || _kKillAll < 0 || _particles == null) return;
+            // _Particles doit etre lie AVANT le dispatch, sinon Unity log
+            // "Property (_Particles) at kernel index (2) is not set" et le kernel
+            // ne fait rien (les particules ne seraient pas videes).
+            _simCs.SetBuffer(_kKillAll, kParticles, _particles);
             _simCs.SetInt(kParticleCapacity, _particles.count);
-            _simCs.Dispatch(_kKillAll, 1, 1, 1);
+            _simCs.Dispatch(_kKillAll, (_particles.count + 63) / 64, 1, 1);
             ActiveParticleCount = 0;
+            _hasSnapshot = false;
+            _emitAccum = 0f;
         }
 
         // ---------------------------------------------------------------- hook

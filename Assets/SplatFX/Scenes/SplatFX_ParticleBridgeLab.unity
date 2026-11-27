@@ -309,7 +309,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &488755102
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -570,8 +570,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 942684702}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.042585433, y: 0.21623363, z: -0.009440963, w: 0.97536683}
-  m_LocalPosition: {x: 1.5787578, y: 1.3260541, z: -0.6180074}
+  m_LocalRotation: {x: 0.059926905, y: 0.19045311, z: -0.011648611, w: 0.9797963}
+  m_LocalPosition: {x: 2.0828314, y: 1.3743558, z: 0.045072556}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -635,15 +635,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SplatFXOrbitCamera
   focus: {fileID: 1375475241}
   focusPoint: {x: 3.35, y: 1, z: 3.2}
-  distance: 4.2
-  minDistance: 0.5
-  maxDistance: 16
+  distance: 3.4
+  minDistance: 0.6
+  maxDistance: 14
   orbitSpeed: 0.35
   panSpeed: 0.0016
   zoomSpeed: 0.12
-  interactive: 1
-  yaw: 25
-  pitch: 5
+  interactive: 0
+  yaw: 22
+  pitch: 7
 --- !u!1 &1058850025
 GameObject:
   m_ObjectHideFlags: 0
@@ -1035,24 +1035,24 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SplatFXParticleBridge
   target: {fileID: 1379926413}
-  particleCount: 10000
-  particleSize: 0.006
-  colorMode: 0
-  tint: {r: 0.4, g: 0.85, b: 1, a: 1}
-  renderMode: 1
+  particleCount: 2000
+  particleSize: 0.008
+  colorMode: 1
+  tint: {r: 0.45, g: 0.85, b: 1, a: 1}
+  renderMode: 2
   particleOpacity: 1
   debugColor: {r: 1, g: 0.15, b: 0.75, a: 1}
   emissionMode: 0
   emissionRate: 1000
   particlesPaused: 0
-  alphaGain: 0.4
-  simMode: 0
+  alphaGain: 0.55
+  simMode: 1
   wind: {x: 0.5, y: 0.06, z: 0}
   gravity: 0.18
-  drag: 0.45
+  drag: 1.2
   turbulence: 0.9
-  attract: 6
-  lifetime: 3
+  attract: 8
+  lifetime: 30
   reassembleRate: 2.5
   hand: {fileID: 1603783498}
   handRadius: 0.8

@@ -116,3 +116,53 @@ sumRGB 不变                                 ← 颜色未被改写
 - 外层仓库：本轮提交见 `git log`。
 - 包内仓库 `afe15ed`，**全程未改包**。
 - `AB16_Dorm_Integration.unity` 磁盘文件全程未修改。
+
+---
+
+## 8. Hotfix apres rapport de l'utilisateur (console Unity)
+
+Trois defauts reels signales par l'utilisateur, tous corriges et verifies :
+
+### 8.1 `Compute shader (SplatFXParticleSim): Property (_Particles) at kernel index (2) is not set`
+
+`Clear()` dispatchait `CSKillAll` **sans lier `_Particles`**. Le kernel ne faisait donc rien
+(les particules n'etaient pas videes) et Unity loggait une erreur a chaque clic sur T1/T2.
+
+Correction : `SetBuffer(_kKillAll, kParticles, _particles)` avant le dispatch, et
+`CSKillAll` passe de **1 thread bouclant sur 50 000** a **64 threads, 1 par particule**.
+Verifie : `Clear : actives 10000 -> 0, hasSnapshot=False`, plus aucune erreur.
+
+### 8.2 `Compute shader (Splat4DUtilities): Property (_SplatTemporal) at kernel index (2) is not set`
+
+Cause : le preset T1 faisait `rend.enabled = false` pour masquer l'acteur. Desactiver le
+renderer declenche un chemin du paquet ou `_SplatTemporal` n'est pas lie.
+**Ce n'est pas un bug de mon code mais un effet de bord de la desactivation du renderer.**
+
+Correction : masquer via **`m_OpacityScale = 0f`** (champ public du renderer, applique dans
+`CSCalcViewData` : `col.a = splat.opacity * opacityScale`), sans toucher a `enabled`.
+Verifie : capture acteur visible vs masque -> **`pixels_gt2 = 8667`** (l'acteur disparait
+bien), et plus d'erreur `_SplatTemporal`.
+
+### 8.3 Captures figees : la camera etait DANS un mur
+
+Les 5 captures (`op_on`, `op_off`, `pr1`, `pr2`, `pr3`) etaient **byte-identiques**
+(sha256 `5FAF88…`) et ne montraient qu'un aplat gris : la camera d'orbite avait derive a
+l'interieur d'une armoire. Ce n'etait **pas** un probleme de capture mais de cadrage.
+
+Correction : `StaticRoomRoot` desactive dans cette scene + cadrage explicite
+(`focus` = `SplatFX_Focus`, distance 3.4, yaw 22, pitch 7, `interactive=false`).
+Camera finale = `(2.08, 1.37, 0.05)`.
+
+> Lecon : avant d'accuser le pipeline de capture, verifier que la camera n'est pas dans
+> la geometrie. Un aplat uniforme = camera bloquee, pas un bug de rendu.
+
+### 8.4 Etat livre
+
+- Scene `SplatFX_ParticleBridgeLab.unity` sauvegardee : piece desactivee, cadrage valide,
+  aucune particule active, `m_OpacityScale = 1`.
+- Les 4 presets s'executent sans erreur : T1 `actives=10000 opacityScale=0`,
+  T2 `actives=10000 opacityScale=1`, T3 `actives=2000 mode=Extract`.
+
+> **Note sur T1** : `particlesPaused` est mis a `true` par `autoFreezeAfterEmit` au
+> **tick editeur suivant** (pas immediatement dans l'appel). En Play Mode c'est
+> instantane ; en edition il faut laisser tourner une image.
