@@ -1,0 +1,161 @@
+// SplatFX - Simulation de particules independantes (Phase 3.5, E4/E5/E6)
+//
+// Les particules vivent dans leur PROPRE buffer. Elles sont creees une seule fois
+// depuis le snapshot GPU (SplatFXSnapshot.compute), puis simulees sans jamais
+// relire les gaussiennes : elles ne dependent donc plus de la fenetre temporelle
+// du 4DGS et survivent a un changement / pause / saut de la timeline.
+//
+// Aucun readback CPU. Tout est analytique et sans etat cache.
+
+#pragma kernel CSSpawnFromSnapshot
+#pragma kernel CSSimulate
+#pragma kernel CSKillAll
+
+struct SnapEntry
+{
+    float3 pos;
+    float alpha;
+    float3 rgb;
+    uint id;
+};
+
+// Particule : 64 octets (4 x float4 alignes).
+struct Particle
+{
+    float3 pos;
+    float size;      // rayon monde
+    float3 vel;
+    float life;      // restant (s), <= 0 => morte
+    float3 target;   // position de la gaussienne d'origine (pour E6)
+    float lifeMax;
+    float3 rgb;
+    float seed;
+};
+
+RWStructuredBuffer<SnapEntry> _Snapshot;
+StructuredBuffer<uint> _SnapshotCounters;   // [1] = nombre d'entrees valides
+RWStructuredBuffer<Particle> _Particles;
+uint _ParticleCapacity;
+uint _SpawnCount;          // combien de particules creer (<= capacite)
+uint _SpawnCursor;         // slot de depart (ring buffer)
+
+float _SimDt;
+uint  _SimMode;            // 0 = liberation (vent/gravite), 1 = extraction (main), 2 = reassemblage
+float3 _Wind;
+float _Gravity;
+float _Drag;
+float _Turbulence;
+float _Attract;
+float3 _HandPos;
+float _HandRadius;
+float _ReassembleRate;
+float _Lifetime;
+float _ParticleSize;
+uint  _ColorMode;          // 0 = couleur d'origine, 1 = teinte
+float4 _Tint;
+float _AlphaGain;
+float _SimTime;
+
+uint FXHash(uint x)
+{
+    x ^= x >> 16; x *= 0x7feb352du;
+    x ^= x >> 15; x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+float  FXHash01(uint x) { return (float)FXHash(x) * (1.0 / 4294967295.0); }
+float3 FXHash31(uint x) { return float3(FXHash(x), FXHash(x ^ 0x9e3779b9u), FXHash(x ^ 0x85ebca6bu)); }
+float3 FXRandDir(uint idx, uint salt)
+{
+    float3 h = FXHash31(idx * 2654435761u + salt) * 2.0 - 1.0;
+    float l = length(h);
+    return l > 1e-4 ? h / l : float3(0, 1, 0);
+}
+
+[numthreads(1, 1, 1)]
+void CSKillAll(uint3 id : SV_DispatchThreadID)
+{
+    for (uint i = 0; i < _ParticleCapacity; ++i)
+    {
+        Particle p = _Particles[i];
+        p.life = 0.0;
+        _Particles[i] = p;
+    }
+}
+
+// Initialisation : copie le snapshot dans les particules, avec une vitesse initiale.
+[numthreads(64, 1, 1)]
+void CSSpawnFromSnapshot(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _SpawnCount) return;
+
+    // Le nombre exact d'entrees est fourni par le CPU (relu une fois par emission).
+    uint snapCount = _SpawnCount;
+    if (snapCount == 0u) return;
+
+    // Ring buffer : on ecrit dans les slots a partir du curseur courant.
+    uint slot = (_SpawnCursor + i) % _ParticleCapacity;
+    SnapEntry e = _Snapshot[i % snapCount];
+
+    Particle p;
+    p.pos = e.pos;
+    p.target = e.pos;
+    p.size = _ParticleSize * (0.6 + 0.8 * FXHash01(e.id * 747796405u + 3u));
+    p.seed = FXHash01(e.id * 2246822519u + 11u);
+    p.lifeMax = _Lifetime * (0.7 + 0.6 * FXHash01(e.id * 668265263u + 7u));
+    p.life = p.lifeMax;
+    p.rgb = _ColorMode == 1u ? _Tint.rgb : e.rgb;
+
+    // Vitesse initiale : dispersion + direction du vent.
+    float3 rnd = FXRandDir(e.id, 29u);
+    float3 wdir = length(_Wind) > 1e-4 ? normalize(_Wind) : float3(1, 0, 0);
+    p.vel = wdir * (length(_Wind) * (0.5 + FXHash01(e.id * 1013904223u + 5u)))
+          + rnd * (_Turbulence * 0.5);
+
+    _Particles[slot] = p;
+}
+
+// Integration d'une image. Le mode change le comportement, pas le stockage.
+[numthreads(64, 1, 1)]
+void CSSimulate(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _ParticleCapacity) return;
+
+    Particle p = _Particles[i];
+    if (p.life <= 0.0) return;
+
+    float dt = _SimDt;
+    p.life -= dt;
+
+    if (_SimMode == 1u)          // extraction : attirer vers la main
+    {
+        float3 toHand = _HandPos - p.pos;
+        float d = length(toHand);
+        float3 dir = d > 1e-4 ? toHand / d : float3(0, 1, 0);
+        // force ~ inverse de la distance, bornee, plus un leger vortex
+        float falloff = saturate(1.0 - d / max(_HandRadius * 4.0, 1e-3));
+        float3 swirl = normalize(cross(float3(0, 1, 0), dir) + 1e-5);
+        p.vel += (dir * _Attract * falloff + swirl * _Attract * 0.35 * falloff) * dt;
+        p.vel *= max(0.0, 1.0 - _Drag * dt);
+    }
+    else if (_SimMode == 2u)     // reassemblage : revenir vers la position d'origine
+    {
+        float k = saturate(_ReassembleRate * dt);
+        p.pos = lerp(p.pos, p.target, k);
+        p.vel = lerp(p.vel, float3(0, 0, 0), saturate(k * 2.0));
+    }
+    else                          // liberation : vent + gravite + turbulence + trainee
+    {
+        float3 turb = FXRandDir(i, 41u + (uint)(_SimTime * 7.0)) * _Turbulence;
+        p.vel += (_Wind + float3(0.0, -_Gravity, 0.0) + turb) * dt;
+        p.vel *= max(0.0, 1.0 - _Drag * dt);
+        p.pos += p.vel * dt;
+    }
+
+    if (_SimMode != 2u && _SimMode != 1u)
+        p.pos += p.vel * dt;
+
+    _Particles[i] = p;
+}

@@ -1,0 +1,111 @@
+// SplatFX - GPU Snapshot des gaussiennes (Phase 3.5, Experiment B)
+//
+// Capture, a un instant donne, les gaussiennes REELLEMENT actives du 4DGS et les
+// ecrit dans un buffer independant, que le systeme de particules consommera UNE
+// SEULE FOIS (a l'emission). A partir de la, les particules n'ont plus aucun lien
+// avec la fenetre temporelle des gaussiennes : changer le temps, mettre en pause
+// ou sauter dans la timeline ne les touche pas.
+//
+// Donnees lues (toutes deja remplies par CSCalcViewData, aucun readback CPU) :
+//   _SplatPosDisplaced[idx]  position OBJET a l'instant courant (temps evalue)
+//   _SplatViewData[idx]      pos.w > 0 <=> vivante ; color = couleur SH + alpha
+//   idx                      identifiant stable de la gaussienne
+//
+// Le modele temporel de cet asset a ete verifie dans les donnees (pas deduit) :
+// FreeTimeGS, 32 octets/gaussienne = { time, dur, vel.xyz, w0, w1, pad }.
+// Les bornes w0/w1 valent +/-1e30 (donc INERTES) et dur ~= 0.0092 s, soit ~1.1
+// image sur les 121 de la sequence : une gaussienne n'est visible qu'a +/- 2
+// images de son 'time'. C'est exactement pourquoi un effet "natif" ne peut pas
+// sortir de la fenetre temporelle, et pourquoi il faut un snapshot.
+
+#pragma kernel CSResetSnapshot
+#pragma kernel CSCountAlive
+#pragma kernel CSSampleSnapshot
+
+struct SplatViewData
+{
+    float4 pos;
+    float2 axis1, axis2;
+    uint2 color;   // color.x = (r<<16)|g ; color.y = (b<<16)|a  (FP16)
+};
+
+StructuredBuffer<SplatViewData> _SplatViewData;
+StructuredBuffer<float3> _SplatPosDisplaced;
+float4x4 _FXObjectToWorld;
+
+// Element de snapshot (32 octets) : position monde + rgb + alpha + id stable.
+struct SnapEntry
+{
+    float3 pos;
+    float alpha;
+    float3 rgb;
+    uint id;
+};
+
+RWStructuredBuffer<SnapEntry> _Snapshot;
+// [0] = vivantes, [1] = echantillonnees acceptees (curseur d'append)
+RWStructuredBuffer<uint> _SnapshotCounters;
+uint _FXSplatCount;
+uint _SnapshotCapacity;
+float _SampleRatio;        // probabilite d'acceptation (calculee cote CPU)
+// Compteur d'append DEDIE : remis a zero par un SetData CPU avant le dispatch, donc
+// aucune dependance d'ordre entre deux noyaux (ce qui s'est avere non fiable).
+RWStructuredBuffer<uint> _SampleCounter;
+
+float FXAlpha(uint2 c) => f16tof32(c.y & 0xFFFFu);
+
+// Hash entier sur l'INDEX : echantillonnage deterministe et stable.
+uint FXHash(uint x)
+{
+    x ^= x >> 16; x *= 0x7feb352du;
+    x ^= x >> 15; x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+[numthreads(1, 1, 1)]
+void CSResetSnapshot(uint3 id : SV_DispatchThreadID)
+{
+    _SnapshotCounters[0] = 0u;
+    _SnapshotCounters[1] = 0u;
+}
+
+// Passe 1 : combien de gaussiennes sont vivantes a cet instant ? Sert a calculer
+// un ratio d'echantillonnage qui vise le nombre de particules demande.
+[numthreads(64, 1, 1)]
+void CSCountAlive(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount) return;
+    if (_SplatViewData[idx].pos.w <= 0.0) return;
+    InterlockedAdd(_SnapshotCounters[0], 1u);
+}
+
+// Passe 2 : ecrit les gaussiennes retenues, avec un id stable (l'index) et la
+// couleur d'origine. Allocation de slot par compteur atomique, bornee a la capacite.
+[numthreads(64, 1, 1)]
+void CSSampleSnapshot(uint3 id : SV_DispatchThreadID)
+{
+    uint idx = id.x;
+    if (idx >= _FXSplatCount) return;
+
+    SplatViewData v = _SplatViewData[idx];
+    if (v.pos.w <= 0.0) return;
+
+    // Echantillonnage deterministe : meme graine -> meme sous-ensemble.
+    float h = (float)FXHash(idx * 2654435761u + 17u) * (1.0 / 4294967295.0);
+    if (h > _SampleRatio) return;
+
+    uint slot;
+    InterlockedAdd(_SampleCounter[0], 1u, slot);
+    if (slot >= _SnapshotCapacity) return;
+
+    float3 posWS = mul(_FXObjectToWorld, float4(_SplatPosDisplaced[idx], 1.0)).xyz;
+
+    SnapEntry e;
+    e.pos = posWS;
+    e.alpha = FXAlpha(v.color);
+    e.rgb = float3(f16tof32(v.color.x >> 16), f16tof32(v.color.x), f16tof32(v.color.y >> 16));
+    e.id = idx;
+    _Snapshot[slot] = e;
+}

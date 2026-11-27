@@ -32,6 +32,7 @@ namespace SplatFX
         public Transform character;
         public Transform roomRoot;
         public AB16Phase6.AB16EndpointPlayer endpointPlayer;
+        public SplatFXParticleBridge bridge;
 
         [Header("Interface")]
         public bool showPanel = true;
@@ -55,6 +56,7 @@ namespace SplatFX
             if (character == null && controller != null && controller.target != null)
                 character = controller.target.transform;
             if (endpointPlayer == null) endpointPlayer = GetComponentInChildren<AB16Phase6.AB16EndpointPlayer>();
+            if (bridge == null) bridge = GetComponentInChildren<SplatFXParticleBridge>();
             if (roomRoot == null)
             {
                 var go = GameObject.Find("StaticRoomRoot");
@@ -141,6 +143,8 @@ namespace SplatFX
             DrawScatterSection();
             GUILayout.Space(6f);
             DrawFieldSection();
+            GUILayout.Space(6f);
+            DrawBridgeSection();
             GUILayout.Space(6f);
             DrawSceneSection();
             GUILayout.Space(6f);
@@ -323,6 +327,65 @@ namespace SplatFX
             {
                 controller.positionEnable = true;
                 controller.effectMode = m;
+            }
+        }
+
+        void DrawBridgeSection()
+        {
+            if (bridge == null) { GUILayout.Label("(aucun SplatFXParticleBridge)"); return; }
+            GUILayout.Label("Particules independantes (Bridge)", s_Section);
+
+            GUILayout.BeginHorizontal();
+            CountButton(2000, "2k"); CountButton(10000, "10k");
+            CountButton(30000, "30k"); CountButton(50000, "50k");
+            GUILayout.EndHorizontal();
+            GUILayout.Label("actives = " + bridge.ActiveParticleCount + " / " + bridge.particleCount);
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Emit", GUILayout.Height(24f))) bridge.Emit();
+            if (GUILayout.Button("Extract", GUILayout.Height(24f))) bridge.Extract();
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Reassemble", GUILayout.Height(24f))) bridge.Reassemble();
+            if (GUILayout.Button("Clear", GUILayout.Height(24f))) bridge.Clear();
+            GUILayout.EndHorizontal();
+            GUILayout.Label("mode = " + bridge.simMode);
+
+            bridge.particleSize = S("Taille particule", bridge.particleSize, 0.002f, 0.08f, "F3");
+            bridge.alphaGain = S("Gain alpha", bridge.alphaGain, 0f, 3f, "F2");
+            bridge.lifetime = S("Lifetime (s)", bridge.lifetime, 0.2f, 15f, "F2");
+
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(bridge.colorMode == SplatFXParticleBridge.ColorMode.Original
+                    ? "> Originale" : "Originale", GUILayout.Height(22f)))
+                bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
+            if (GUILayout.Button(bridge.colorMode == SplatFXParticleBridge.ColorMode.Tint
+                    ? "> Teinte" : "Teinte", GUILayout.Height(22f)))
+                bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint;
+            var prev = GUI.backgroundColor; GUI.backgroundColor = new Color(0.45f, 0.85f, 1f);
+            if (GUILayout.Button("Cyan", GUILayout.Height(22f)))
+            { bridge.tint = new Color(0.45f, 0.85f, 1f); bridge.colorMode = SplatFXParticleBridge.ColorMode.Tint; }
+            GUI.backgroundColor = prev;
+            GUILayout.EndHorizontal();
+
+            bridge.gravity = S("Gravite", bridge.gravity, 0f, 5f, "F2");
+            bridge.drag = S("Drag", bridge.drag, 0f, 4f, "F2");
+            bridge.turbulence = S("Turbulence", bridge.turbulence, 0f, 2f, "F2");
+            bridge.attract = S("Attraction", bridge.attract, 0f, 30f, "F1");
+            bridge.reassembleRate = S("Vitesse reassemblage", bridge.reassembleRate, 0.1f, 12f, "F2");
+            bridge.wind = new Vector3(
+                S("Vent X", bridge.wind.x, -3f, 3f, "F2"),
+                S("Vent Y", bridge.wind.y, -3f, 3f, "F2"),
+                S("Vent Z", bridge.wind.z, -3f, 3f, "F2"));
+        }
+
+        void CountButton(int n, string label)
+        {
+            bool on = bridge.particleCount == n;
+            if (GUILayout.Button(on ? "> " + label : label, GUILayout.Height(22f)))
+            {
+                bridge.particleCount = n;
+                bridge.Clear();
             }
         }
 
