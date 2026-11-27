@@ -289,10 +289,17 @@ namespace SplatFX
             // deux dispatchs ecrivant et relisant le meme buffer UAV, qui s'est
             // averee non fiable ici.
             cmd.BeginSample("SplatFX.SnapshotCount");
+            // Tous les buffers RW declares dans le shader sont lies pour CHAQUE kernel,
+            // meme ceux qu'il n'utilise pas : un UAV declare mais non lie peut faire
+            // perdre silencieusement les ecritures des autres (observe ici).
             cmd.SetComputeBufferParam(_snapshotCs, _kResetSnap, kSnapshotCounters, _snapshotCounters);
+            cmd.SetComputeBufferParam(_snapshotCs, _kResetSnap, kSnapshot, _snapshot);
+            cmd.SetComputeBufferParam(_snapshotCs, _kResetSnap, kSampleCounter, _sampleCounter);
             cmd.DispatchCompute(_snapshotCs, _kResetSnap, 1, 1, 1);
             cmd.SetComputeBufferParam(_snapshotCs, _kCountAlive, kSplatViewData, viewData);
             cmd.SetComputeBufferParam(_snapshotCs, _kCountAlive, kSnapshotCounters, _snapshotCounters);
+            cmd.SetComputeBufferParam(_snapshotCs, _kCountAlive, kSnapshot, _snapshot);
+            cmd.SetComputeBufferParam(_snapshotCs, _kCountAlive, kSampleCounter, _sampleCounter);
             cmd.SetComputeIntParam(_snapshotCs, kFXSplatCount, count);
             cmd.DispatchCompute(_snapshotCs, _kCountAlive, groups, 1, 1);
             cmd.EndSample("SplatFX.SnapshotCount");

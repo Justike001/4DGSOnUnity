@@ -1,0 +1,51 @@
+// SplatFX - Sonde de diagnostic GPU minimale (Gate A)
+//
+// Totalement independant du 4DGS, du snapshot et du systeme de particules. Sert a
+// prouver, une etape a la fois, qu'un GraphicsBuffer structuré peut etre ecrit par
+// le CPU, ecrit par un compute, ecrit par deux computes dans un meme CommandBuffer,
+// puis relu depuis le CPU avec les valeurs attendues.
+//
+// Aucune hypothese sur Unity ou D3D12 : chaque etape renvoie des entiers reels.
+
+#pragma kernel CSWriteValues
+#pragma kernel CSReset
+#pragma kernel CSAddN
+#pragma kernel CSWriteTwo
+
+RWStructuredBuffer<uint> _Probe;
+RWStructuredBuffer<uint> _Probe2;   // second buffer RW : test de collision de slot UAV
+
+// A1 : un seul thread ecrit deux valeurs connues.
+[numthreads(1, 1, 1)]
+void CSWriteValues(uint3 id : SV_DispatchThreadID)
+{
+    _Probe[0] = 42u;
+    _Probe[1] = 123456u;
+}
+
+// A2 : remise a zero (kernel A).
+[numthreads(1, 1, 1)]
+void CSReset(uint3 id : SV_DispatchThreadID)
+{
+    _Probe[0] = 0u;
+    _Probe[1] = 0u;
+}
+
+// A2 : accumulation atomique (kernel B). Un seul thread, N iterations : le total
+// attendu est exactement N.
+[numthreads(1, 1, 1)]
+void CSAddN(uint3 id : SV_DispatchThreadID)
+{
+    uint n = _Probe[2];      // nombre d'iterations, ecrit par le CPU
+    for (uint i = 0; i < n; ++i)
+        InterlockedAdd(_Probe[1], 1u);
+}
+
+// A5 : ecrit dans DEUX buffers RW distincts, pour verifier que la presence d'un
+// second RWStructuredBuffer ne fait pas perdre les ecritures du premier.
+[numthreads(1, 1, 1)]
+void CSWriteTwo(uint3 id : SV_DispatchThreadID)
+{
+    _Probe[0] = 7u;
+    _Probe2[0] = 9u;
+}

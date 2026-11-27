@@ -52,7 +52,14 @@ float _SampleRatio;        // probabilite d'acceptation (calculee cote CPU)
 // aucune dependance d'ordre entre deux noyaux (ce qui s'est avere non fiable).
 RWStructuredBuffer<uint> _SampleCounter;
 
-float FXAlpha(uint2 c) => f16tof32(c.y & 0xFFFFu);
+// NOTE : le compilateur de compute shader d'Unity ne supporte PAS les fonctions a
+// corps d'expression (`float f() => ...;`) : il leve "unexpected token '='" et passe
+// silencieusement le kernel en no-op (les ecritures disparaissent sans erreur a
+// l'execution). Toujours utiliser un corps entre accolades.
+float FXAlpha(uint2 c)
+{
+    return f16tof32(c.y & 0xFFFFu);
+}
 
 // Hash entier sur l'INDEX : echantillonnage deterministe et stable.
 uint FXHash(uint x)
