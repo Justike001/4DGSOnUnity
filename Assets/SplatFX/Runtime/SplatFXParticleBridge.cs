@@ -25,6 +25,7 @@
 // de l'emission et ne sont plus jamais relues.
 
 using System;
+using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Rendering;
 using GaussianSplatting4D.Runtime;
@@ -48,6 +49,25 @@ namespace SplatFX
 
         public enum ColorMode { Original = 0, Tint = 1 }
 
+        /// <summary>Mode de rendu des particules (un seul pass, melange pre-multiplie).</summary>
+        public enum RenderMode
+        {
+            /// <summary>Couleur unie a fort contraste : diagnostic de geometrie/position.</summary>
+            DebugSolid = 0,
+            /// <summary>RGB d'origine, alpha pre-multiplie. DEPENDANT DE L'ORDRE (pas de tri).</summary>
+            OriginalColor = 1,
+            /// <summary>Additif, insensible a l'ordre. Couleur teintee.</summary>
+            Emissive = 2,
+        }
+
+        public enum EmissionMode
+        {
+            /// <summary>Une rafale par appui sur Emit.</summary>
+            Burst = 0,
+            /// <summary>Emission continue a partir du meme snapshot capture.</summary>
+            Continuous = 1,
+        }
+
         [Header("Cible")]
         [Tooltip("Renderer 4DGS dont on capture les gaussiennes.")]
         public Gaussian4DSplatRenderer target;
@@ -62,6 +82,23 @@ namespace SplatFX
 
         public ColorMode colorMode = ColorMode.Original;
         public Color tint = new Color(0.55f, 0.85f, 1f, 1f);
+
+        [Header("Rendu")]
+        public RenderMode renderMode = RenderMode.Emissive;
+
+        [Range(0f, 1f)]
+        [Tooltip("Opacite globale des particules (multiplie l'alpha).")]
+        public float particleOpacity = 1f;
+
+        [Tooltip("Couleur du mode Debug Solid.")]
+        public Color debugColor = new Color(1f, 0.15f, 0.75f, 1f);
+
+        [Header("Emission continue")]
+        public EmissionMode emissionMode = EmissionMode.Burst;
+        [Min(0f)] public float emissionRate = 1000f;
+
+        [Tooltip("Suspend la simulation des particules (la timeline 4D continue).")]
+        public bool particlesPaused = false;
 
         [Range(0f, 4f)]
         [Tooltip("Gain d'alpha global des particules.")]
@@ -86,6 +123,19 @@ namespace SplatFX
         [Range(0.05f, 5f)] public float handRadius = 0.8f;
 
         // ---------------------------------------------------------------- etat
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct ParticleData
+        {
+            public Vector3 pos; public float size;
+            public Vector3 vel; public float life;
+            public Vector3 target; public float lifeMax;
+            public Vector3 rgb; public float seed;
+        }
+
+        bool _hasSnapshot;
+        float _emitAccum;
+        uint _spawnSeed = 12345u;
 
         const int kSnapshotStride = 32;   // float3 pos, float alpha, float3 rgb, uint id
         const int kParticleStride = 64;   // 4 x float4
@@ -143,6 +193,12 @@ namespace SplatFX
         static readonly int kAlphaGain = Shader.PropertyToID("_AlphaGain");
         static readonly int kPixelScale = Shader.PropertyToID("_PixelScale");
         static readonly int kTargetSize = Shader.PropertyToID("_TargetSize");
+        static readonly int kRenderMode = Shader.PropertyToID("_RenderMode");
+        static readonly int kUseTint = Shader.PropertyToID("_UseTint");
+        static readonly int kColorTint = Shader.PropertyToID("_ColorTint");
+        static readonly int kDebugColor = Shader.PropertyToID("_DebugColor");
+        static readonly int kOpacity = Shader.PropertyToID("_Opacity");
+        static readonly int kSpawnSeed = Shader.PropertyToID("_SpawnSeed");
 
         float _simTime;
 
@@ -335,15 +391,99 @@ namespace SplatFX
             if (dt <= 0f) dt = 1f / 60f;
             _simTime += dt;
 
-            // Le snapshot a ete soumis au rendu precedent : on peut spawner.
+            // Le snapshot a ete soumis au rendu precedent : on peut echantillonner.
             if (_snapshotDispatched)
             {
                 _snapshotDispatched = false;
                 SpawnFromSnapshot();
+                _hasSnapshot = true;
             }
 
-            Simulate(dt);
+            // Emission continue : on reutilise le snapshot deja capture (aucun
+            // readback, aucune re-capture) et on recycle les slots par ring buffer.
+            if (emissionMode == EmissionMode.Continuous && _hasSnapshot && emissionRate > 0f)
+            {
+                _emitAccum += emissionRate * dt;
+                int n = Mathf.FloorToInt(_emitAccum);
+                if (n > 0)
+                {
+                    _emitAccum -= n;
+                    DoSpawn(Mathf.Min(n, 500));
+                }
+            }
+
+            if (!particlesPaused) Simulate(dt);
             DrawParticles();
+        }
+
+        /// <summary>
+        /// Cree 1000 particules de test cote CPU (positions/tailles/couleurs connues),
+        /// sans aucun buffer 4DGS. Sert d'entree de regression permanente pour le
+        /// rendu : si ces particules ne s'affichent pas, le probleme est le rendu,
+        /// pas le snapshot.
+        /// </summary>
+        public void SpawnDebugParticles()
+        {
+            EnsureBuffers();
+            EnsureMaterial();
+            if (_particles == null) return;
+
+            int n = Mathf.Min(1000, _particles.count);
+            var arr = new ParticleData[n];
+            var camT = _activeCamera != null ? _activeCamera.transform : (Camera.main != null ? Camera.main.transform : transform);
+            Vector3 origin = camT.position + camT.forward * 4f;
+            Vector3 right = camT.right, up = camT.up;
+            for (int i = 0; i < n; i++)
+            {
+                // grille 40x25 dans le plan face camera
+                int gx = i % 40, gy = i / 40;
+                float fx = (gx / 39f - 0.5f) * 2.2f;
+                float fy = (gy / 24f - 0.5f) * 1.4f;
+                var p = new ParticleData
+                {
+                    pos = origin + right * fx + up * fy,
+                    size = 0.008f,
+                    vel = Vector3.zero,
+                    life = 999f,
+                    lifeMax = 999f,
+                    target = origin,
+                    rgb = new Vector3(gx / 39f, gy / 24f, 1f - gx / 39f),
+                    seed = i * 0.01f,
+                };
+                arr[i] = p;
+            }
+            _particles.SetData(arr, 0, 0, n);
+            ActiveParticleCount = n;
+            _ringCursor = (n % _particles.count);
+            _hasSnapshot = false;
+        }
+
+        void DoSpawn(int n)
+        {
+            if (_simCs == null || _kSpawn < 0 || _particles == null || _snapshot == null) return;
+            int cap = _particles.count;
+            n = Mathf.Clamp(n, 0, cap);
+            if (n <= 0) return;
+
+            _spawnSeed = _spawnSeed * 1664525u + 1013904223u;
+
+            _simCs.SetBuffer(_kSpawn, kSnapshot, _snapshot);
+            _simCs.SetBuffer(_kSpawn, kSnapshotCounters, _snapshotCounters);
+            _simCs.SetBuffer(_kSpawn, kParticles, _particles);
+            _simCs.SetInt(kParticleCapacity, cap);
+            _simCs.SetInt(kSpawnCount, n);
+            _simCs.SetInt(kSpawnCursor, _ringCursor);
+            _simCs.SetInt(kSpawnSeed, (int)_spawnSeed);
+            _simCs.SetFloat(kLifetime, Mathf.Max(0.05f, lifetime));
+            _simCs.SetFloat(kParticleSize, Mathf.Max(0.001f, particleSize));
+            _simCs.SetInt(kColorMode, colorMode == ColorMode.Tint ? 1 : 0);
+            _simCs.SetVector(kTint, new Vector4(tint.r, tint.g, tint.b, tint.a));
+            _simCs.SetVector(kWind, wind);
+            _simCs.SetFloat(kTurbulence, turbulence);
+            _simCs.Dispatch(_kSpawn, (n + 63) / 64, 1, 1);
+
+            _ringCursor = (_ringCursor + n) % cap;
+            ActiveParticleCount = Mathf.Min(cap, Mathf.Max(ActiveParticleCount, n));
         }
 
         /// <summary>
@@ -387,23 +527,7 @@ namespace SplatFX
             _sampleCounter.GetData(taken);
             int n = Mathf.Clamp((int)taken[0], 0, want);
             if (n <= 0) return;
-
-            _simCs.SetBuffer(_kSpawn, kSnapshot, _snapshot);
-            _simCs.SetBuffer(_kSpawn, kSnapshotCounters, _snapshotCounters);
-            _simCs.SetBuffer(_kSpawn, kParticles, _particles);
-            _simCs.SetInt(kParticleCapacity, cap);
-            _simCs.SetInt(kSpawnCount, n);
-            _simCs.SetInt(kSpawnCursor, _ringCursor);
-            _simCs.SetFloat(kLifetime, Mathf.Max(0.05f, lifetime));
-            _simCs.SetFloat(kParticleSize, Mathf.Max(0.001f, particleSize));
-            _simCs.SetInt(kColorMode, colorMode == ColorMode.Tint ? 1 : 0);
-            _simCs.SetVector(kTint, new Vector4(tint.r, tint.g, tint.b, tint.a));
-            _simCs.SetVector(kWind, wind);
-            _simCs.SetFloat(kTurbulence, turbulence);
-            _simCs.Dispatch(_kSpawn, (n + 63) / 64, 1, 1);
-
-            _ringCursor = (_ringCursor + n) % cap;
-            ActiveParticleCount = n;
+            DoSpawn(n);
         }
         void Simulate(float dt)
         {
@@ -442,6 +566,11 @@ namespace SplatFX
             _mat.SetFloat(kPixelScale, pixelScale);
             _mat.SetVector(kTargetSize, new Vector4(cam.pixelWidth, cam.pixelHeight, 0f, 0f));
             _mat.SetFloat(kAlphaGain, alphaGain);
+            _mat.SetFloat(kOpacity, Mathf.Clamp01(particleOpacity));
+            _mat.SetInt(kRenderMode, (int)renderMode);
+            _mat.SetInt(kUseTint, colorMode == ColorMode.Tint ? 1 : 0);
+            _mat.SetVector(kColorTint, new Vector4(tint.r, tint.g, tint.b, tint.a));
+            _mat.SetVector(kDebugColor, new Vector4(debugColor.r, debugColor.g, debugColor.b, 1f));
 
             var rp = new RenderParams(_mat)
             {

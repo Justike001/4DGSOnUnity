@@ -1,22 +1,28 @@
-// SplatFX - Rendu des particules independantes (Phase 3.5)
+// SplatFX - Rendu des particules independantes (Phase 3.6)
 //
-// Billboards additifs lus depuis un StructuredBuffer. Aucun GameObject, aucun
-// Mesh : dessin par Graphics.RenderPrimitives, 6 sommets x N instances.
+// Billboards lus depuis un StructuredBuffer. Aucun GameObject, aucun Mesh :
+// dessin par Graphics.RenderPrimitives, 6 sommets x N instances.
 //
-// MELANGE ADDITIF : le rendu additif est insensible a l'ordre. C'est un choix
-// deliberé pour ce prototype — des particules additives n'ont pas besoin d'etre
-// triees, donc il ne peut pas y avoir d'erreur de tri entre particules. En
-// contrepartie elles s'accumulent en luminance (pas de vraie occlusion entre
-// particules). ZTest LEqual conserve l'occlusion correcte par la scene 3DGS/opaque.
+// UN SEUL PASS, TROIS MODES DE RENDU
+// Le melange est pre-multiplie (Blend One OneMinusSrcAlpha). Cela permet d'obtenir
+// a la fois l'alpha classique et l'additif en changeant seulement ce qu'ecrit le
+// fragment, sans second pass ni changement d'etat :
 //
-// Falloff gaussien dans le quad pour que les particules restent douces et ne
-// ressemblent pas a des carres.
+//   Debug Solid   : couleur unie a fort contraste, alpha pre-multiplie
+//   Original Color: RGB d'origine (decode depuis l'asset), alpha pre-multiplie
+//   Emissive      : RGB teinte, ecrit (rgb*a, 0) => contribution purement additive
+//
+// LIMITE DE TRI (a documenter) : en mode Original Color (alpha pre-multiplie), les
+// particules ne sont PAS triees. L'alpha blending est donc dependant de l'ordre.
+// Le rendu additif (Emissive) et le Debug Solid sont, eux, insensibles a l'ordre.
+// Aucune correction de tri n'est faite ici : ce prototype assume la limite.
 
 Shader "SplatFX/ParticleDraw"
 {
     Properties
     {
-        _AlphaGain ("Alpha Gain", Float) = 1.0
+        _AlphaGain ("Alpha Gain", Float) = 0.4
+        _Opacity ("Opacity", Float) = 1.0
         _Softness ("Softness", Float) = 1.0
     }
     SubShader
@@ -27,7 +33,7 @@ Shader "SplatFX/ParticleDraw"
         {
             Name "ParticleBillboard"
             Tags { "LightMode"="SRPDefaultUnlit" }
-            Blend SrcAlpha One
+            Blend One OneMinusSrcAlpha
             ZWrite Off
             ZTest LEqual
             Cull Off
@@ -54,9 +60,14 @@ Shader "SplatFX/ParticleDraw"
             StructuredBuffer<Particle> _Particles;
 
             float _AlphaGain;
+            float _Opacity;
             float _Softness;
             float _PixelScale;     // screenWidth * P00 / 2
             float4 _TargetSize;    // (w, h, 0, 0)
+            uint  _RenderMode;     // 0 debug solid, 1 original color, 2 emissive
+            uint  _UseTint;        // 1 : remplacer le RGB par _ColorTint
+            float4 _ColorTint;
+            float4 _DebugColor;
 
             struct v2f
             {
@@ -109,7 +120,11 @@ Shader "SplatFX/ParticleDraw"
                 // Fondu de fin de vie + alpha de la gaussienne source.
                 float fadeT = saturate(p.life / max(p.lifeMax, 1e-4));
                 float fade = smoothstep(0.0, 0.25, fadeT);
-                o.color = float4(p.rgb, fade * _AlphaGain);
+
+                float3 rgb = p.rgb;
+                if (_UseTint != 0u) rgb = _ColorTint.rgb;
+
+                o.color = float4(rgb, fade * _AlphaGain * _Opacity);
                 return o;
             }
 
@@ -117,8 +132,14 @@ Shader "SplatFX/ParticleDraw"
             {
                 float r2 = dot(i.uv, i.uv);
                 if (r2 > 1.0) discard;
-                float a = exp(-r2 * 3.0 * max(_Softness, 0.05));
-                return float4(i.color.rgb * i.color.a * a, i.color.a * a);
+                float a = exp(-r2 * 3.0 * max(_Softness, 0.05)) * i.color.a;
+
+                float3 rgb = i.color.rgb;
+                if (_RenderMode == 0u) rgb = _DebugColor.rgb;
+
+                if (_RenderMode == 2u)
+                    return float4(rgb * a, 0.0);        // additif pur : pas de contribution alpha
+                return float4(rgb * a, a);              // alpha pre-multiplie
             }
             ENDHLSL
         }

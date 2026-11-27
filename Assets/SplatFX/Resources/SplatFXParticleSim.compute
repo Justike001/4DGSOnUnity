@@ -38,6 +38,7 @@ RWStructuredBuffer<Particle> _Particles;
 uint _ParticleCapacity;
 uint _SpawnCount;          // combien de particules creer (<= capacite)
 uint _SpawnCursor;         // slot de depart (ring buffer)
+uint _SpawnSeed;           // varie a chaque emission : trajectoires differentes
 
 float _SimDt;
 uint  _SimMode;            // 0 = liberation (vent/gravite), 1 = extraction (main), 2 = reassemblage
@@ -101,16 +102,17 @@ void CSSpawnFromSnapshot(uint3 id : SV_DispatchThreadID)
     Particle p;
     p.pos = e.pos;
     p.target = e.pos;
-    p.size = _ParticleSize * (0.6 + 0.8 * FXHash01(e.id * 747796405u + 3u));
-    p.seed = FXHash01(e.id * 2246822519u + 11u);
-    p.lifeMax = _Lifetime * (0.7 + 0.6 * FXHash01(e.id * 668265263u + 7u));
+    uint rid = e.id ^ _SpawnSeed;   // graine stable + variation par emission
+    p.size = _ParticleSize * (0.6 + 0.8 * FXHash01(rid * 747796405u + 3u));
+    p.seed = FXHash01(rid * 2246822519u + 11u);
+    p.lifeMax = _Lifetime * (0.7 + 0.6 * FXHash01(rid * 668265263u + 7u));
     p.life = p.lifeMax;
     p.rgb = _ColorMode == 1u ? _Tint.rgb : e.rgb;
 
     // Vitesse initiale : dispersion + direction du vent.
-    float3 rnd = FXRandDir(e.id, 29u);
+    float3 rnd = FXRandDir(rid, 29u);
     float3 wdir = length(_Wind) > 1e-4 ? normalize(_Wind) : float3(1, 0, 0);
-    p.vel = wdir * (length(_Wind) * (0.5 + FXHash01(e.id * 1013904223u + 5u)))
+    p.vel = wdir * (length(_Wind) * (0.5 + FXHash01(rid * 1013904223u + 5u)))
           + rnd * (_Turbulence * 0.5);
 
     _Particles[slot] = p;
