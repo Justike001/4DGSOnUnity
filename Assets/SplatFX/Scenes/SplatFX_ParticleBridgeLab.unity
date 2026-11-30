@@ -641,7 +641,7 @@ MonoBehaviour:
   orbitSpeed: 0.35
   panSpeed: 0.0016
   zoomSpeed: 0.12
-  interactive: 0
+  interactive: 1
   yaw: 22
   pitch: 7
 --- !u!1 &1058850025
@@ -990,12 +990,12 @@ MonoBehaviour:
   positionEnable: 0
   effectMode: 0
   interactionOrigin: {fileID: 1603783498}
-  interactionRadius: 0.6
-  positionStrength: 0.15
+  interactionRadius: 0.5
+  positionStrength: 0.25
   positionFalloff: 2
   effectTimeSource: 0
   effectTime: 0.18
-  recoveryTime: 0.25
+  recoveryTime: 0
   vortexAxis: {x: 0, y: 1, z: 0}
   rippleSpeed: 1.2
   rippleWidth: 0.12
@@ -1004,13 +1004,13 @@ MonoBehaviour:
   positionFieldShader: {fileID: 7200000, guid: dd0d57f8603f8174781fce4a557200c7, type: 3}
   particleForm: 0
   particleProgress: 0
-  particleRadius: 0.045
+  particleRadius: 0.03
   particleIsotropy: 1
   particleOpacity: 1
   particleCoverageComp: 0.85
   particleColorMode: 0
   particleTint: {r: 0.55, g: 0.85, b: 1, a: 1}
-  particleStagger: 0.35
+  particleStagger: 0
   particleDensity: 1
   particleColumnJitter: 0.5
   scatterMode: 0
@@ -1035,24 +1035,24 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SplatFXParticleBridge
   target: {fileID: 1379926413}
-  particleCount: 2000
-  particleSize: 0.008
-  colorMode: 1
+  particleCount: 30000
+  particleSize: 0.01
+  colorMode: 0
   tint: {r: 0.45, g: 0.85, b: 1, a: 1}
-  renderMode: 2
+  renderMode: 1
   particleOpacity: 1
   debugColor: {r: 1, g: 0.15, b: 0.75, a: 1}
   emissionMode: 0
   emissionRate: 1000
   particlesPaused: 0
-  alphaGain: 0.55
-  simMode: 1
-  wind: {x: 0.5, y: 0.06, z: 0}
-  gravity: 0.18
-  drag: 1.2
-  turbulence: 0.9
+  alphaGain: 0.6
+  simMode: 0
+  wind: {x: 0, y: 0, z: 0}
+  gravity: 0
+  drag: 0
+  turbulence: 0
   attract: 8
-  lifetime: 30
+  lifetime: 9999
   reassembleRate: 2.5
   hand: {fileID: 1603783498}
   handRadius: 0.8
