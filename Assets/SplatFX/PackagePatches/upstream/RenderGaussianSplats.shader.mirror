@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+Shader "Gaussian Splatting/Render Splats"
+{
+    SubShader
+    {
+        Tags { "RenderType"="Transparent" "Queue"="Transparent" }
+
+        Pass
+        {
+            ZWrite Off
+            Blend 0 OneMinusDstAlpha One
+            Blend 1 One One
+            BlendOp 1 Max
+            Cull Off
+            
+CGPROGRAM
+#pragma vertex vert
+#pragma fragment frag
+#pragma require compute
+#pragma use_dxc
+
+#include "GaussianSplatting.hlsl"
+
+StructuredBuffer<uint> _OrderBuffer;
+
+struct v2f
+{
+    half4 col : COLOR0;
+    float2 pos : TEXCOORD0;
+    float splatDepth : TEXCOORD1;
+    float4 vertex : SV_POSITION;
+};
+
+StructuredBuffer<SplatViewData> _SplatViewData;
+ByteAddressBuffer _SplatSelectedBits;
+uint _SplatBitsValid;
+float4 _Gaussian4DTargetSize;   // taille de l'image des gaussiennes (passe URP 4D) ; 0 = _ScreenParams
+// AB16 Phase 7.2 (D9) : alignement de la rangee de rasterisation sur celle de la profondeur de la camera.
+// Une camera qui ecrit directement dans le backbuffer (Game view, D3D) rasterise la scene avec la projection
+// retournee, alors que les gaussiennes 4D sont dessinees avec GL.GetGPUProjectionMatrix(proj, true) : les deux
+// jeux de rangees sont en miroir et la profondeur de la scene ne peut pas servir au test de profondeur (le
+// chemin 4D la remplacait donc par une profondeur privee videe, ce qui supprimait toute occlusion).
+// Le miroir est applique APRES l'ajout du quad : le centre et les deux axes miroitent ensemble, donc l'ellipse
+// garde exactement sa forme et sa taille ; seule sa rangee change.
+float _GaussianSplatFlipY;   // 1 : retourner la rangee de rasterisation (cible finale / backbuffer)
+// AB16 Phase 7.2c : seuil d'alpha au-dela duquel un splat ecrit sa profondeur dans le proxy d'occlusion.
+// A 0.5 (valeur d'origine), les bords de splat (alpha < 0.5) ne participent pas : l'acteur 4D apparait
+// en pointille dans les trous, le long des silhouettes. L'abaisser bouche ces trous, au prix d'un
+// durcissement de l'occlusion par les surfaces translucides. Reglable sans recompiler (voir
+// Gaussian4DSplatRenderer.AB16DepthAlphaThreshold).
+float _GaussianSplatDepthAlphaThreshold;
+// ITHACA Phase 4.1 : teinte par renderer (tranches d'echo temporel, actor B). w = 1 : couleur d'origine
+// multipliee par rgb. w = 0 (uniforme non lie, chemin 3D) : couleur strictement inchangee.
+float4 _SplatTint;
+
+v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
+{
+    v2f o = (v2f)0;
+    instID = _OrderBuffer[instID];
+	SplatViewData view = _SplatViewData[instID];
+	float4 centerClipPos = view.pos;
+	bool behindCam = centerClipPos.w <= 0;
+	if (behindCam)
+	{
+		o.vertex = asfloat(0x7fc00000); // NaN discards the primitive
+	}
+	else
+	{
+		o.col.r = f16tof32(view.color.x >> 16);
+		o.col.g = f16tof32(view.color.x);
+		o.col.b = f16tof32(view.color.y >> 16);
+		o.col.a = f16tof32(view.color.y);
+
+		uint idx = vtxID;
+		float2 quadPos = float2(idx&1, (idx>>1)&1) * 2.0 - 1.0;
+		quadPos *= 2;
+
+		o.pos = quadPos;
+
+		float2 taille = _Gaussian4DTargetSize.x > 0 ? _Gaussian4DTargetSize.xy : _ScreenParams.xy;
+		float2 deltaScreenPos = (quadPos.x * view.axis1 + quadPos.y * view.axis2) * 2 / taille;
+		o.vertex = centerClipPos;
+		o.vertex.xy += deltaScreenPos * centerClipPos.w;
+
+		// is this splat selected?
+		if (_SplatBitsValid)
+		{
+			uint wordIdx = instID / 32;
+			uint bitIdx = instID & 31;
+			uint selVal = _SplatSelectedBits.Load(wordIdx * 4);
+			if (selVal & (1 << bitIdx))
+			{
+				o.col.a = -1;				
+			}
+		}
+	}
+	FlipProjectionIfBackbuffer(o.vertex);
+	// AB16 Phase 7.2 (D9) : miroir de rangee (voir la declaration de _GaussianSplatFlipY).
+	if (_GaussianSplatFlipY > 0.5)
+		o.vertex.y = -o.vertex.y;
+    return o;
+}
+
+struct FragOut
+{
+    half4 color : SV_Target0;
+    float depth : SV_Target1;
+};
+FragOut frag (v2f i)
+{
+    FragOut fo = (FragOut)0;
+	float power = -dot(i.pos, i.pos);
+	half alpha = exp(power);
+	if (i.col.a >= 0)
+	{
+		alpha = saturate(alpha * i.col.a);
+	}
+	else
+	{
+		// "selected" splat: magenta outline, increase opacity, magenta tint
+		half3 selectedColor = half3(1,0,1);
+		if (alpha > 7.0/255.0)
+		{
+			if (alpha < 10.0/255.0)
+			{
+				alpha = 1;
+				i.col.rgb = selectedColor;
+			}
+			alpha = saturate(alpha + 0.3);
+		}
+		i.col.rgb = lerp(i.col.rgb, selectedColor, 0.5);
+	}
+	
+    if (alpha < 1.0/255.0)
+        discard;
+
+    half3 rgb = i.col.rgb;
+    if (_SplatTint.w > 0.5)
+        rgb *= (half3)_SplatTint.rgb;
+    half4 res = half4(rgb * alpha, alpha);
+    fo.color = res;
+    // AB16 Phase 7.2c : seuil reglable (0.5 = comportement d'origine). Un splat n'ecrit sa profondeur que
+    // s'il est suffisamment opaque ici ; abaisser le seuil bouche les trous en pointille le long des bords.
+    float depthThreshold = _GaussianSplatDepthAlphaThreshold > 0.001 ? _GaussianSplatDepthAlphaThreshold : 0.5;
+    fo.depth = (alpha > depthThreshold) ? i.vertex.z : 0.0;
+    return fo;
+}
+ENDCG
+        }
+    }
+}

@@ -300,6 +300,106 @@ namespace GaussianSplatting4D.Runtime
         }
     }
 
+    // ITHACA Phase 4.1 : cache des buffers GPU immuables d'un asset de gaussiennes.
+    //
+    // POURQUOI : Gaussian4DSplatRenderer.CreateResourcesForAsset() allouait jusqu'ici une copie
+    // privee des donnees de l'asset (positions, "other", SH, texture de couleur, chunks) pour CHAQUE
+    // renderer. Un personnage 4D de 978 130 gaussiennes represente ~215 Mo : deux instances = 430 Mo,
+    // cinq tranches d'echo temporel = 1,1 Go, sans aucune difference de contenu. Ces donnees ne sont
+    // jamais reecrites en place par le rendu (les noyaux les lisent en ByteAddressBuffer) ; elles ne
+    // sont remplacees qu'en bloc par les operateurs d'edition.
+    //
+    // CE QUE CE CACHE NE PARTAGE PAS : les buffers de travail (_SplatViewData, _SplatSortKeys,
+    // _SplatSortDistances, _SplatPosDisplaced) et le buffer temporel. Ils sont propres a chaque
+    // renderer, reecrits a chaque image, et les partager melangerait les temps, les tris et les
+    // positions des instances.
+    //
+    // Compteur de references : les buffers sont detruits par le dernier renderer qui les libere.
+    internal static class GaussianSplatGpuAssetCache
+    {
+        internal class Entry
+        {
+            public GraphicsBuffer pos, other, sh, chunks;
+            public Texture color;
+            public bool chunksValid;
+            public Hash128 hash;
+            public int refs;
+            public long bytes;
+        }
+
+        static readonly Dictionary<GaussianSplatAsset, Entry> s_Entries = new();
+        static readonly Dictionary<GaussianSplatAsset, Entry> s_ByOwner = new();
+
+        public static int EntryCount => s_Entries.Count;
+        public static long SharedBytesTotal { get { long n = 0; foreach (var e in s_Entries.Values) n += e.bytes; return n; } }
+
+        public static bool TryAcquire(GaussianSplatAsset asset, out Entry entry)
+        {
+            entry = null;
+            if (asset == null || asset.posData == null || asset.otherData == null || asset.shData == null || asset.colorData == null)
+                return false;
+            if (s_Entries.TryGetValue(asset, out entry) && entry != null && entry.refs > 0)
+            {
+                // Donnees de l'asset modifiees (hash different) : on ne partage pas une version perimee.
+                if (entry.hash != asset.dataHash) { entry = null; return false; }
+                entry.refs++;
+                return true;
+            }
+
+            entry = new Entry { hash = asset.dataHash, refs = 1 };
+            entry.pos = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.CopySource, (int)(asset.posData.dataSize / 4), 4) { name = "GaussianPosData(shared)" };
+            entry.pos.SetData(asset.posData.GetData<uint>());
+            entry.other = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.CopySource, (int)(asset.otherData.dataSize / 4), 4) { name = "GaussianOtherData(shared)" };
+            entry.other.SetData(asset.otherData.GetData<uint>());
+            entry.sh = new GraphicsBuffer(GraphicsBuffer.Target.Raw, (int)(asset.shData.dataSize / 4), 4) { name = "GaussianSHData(shared)" };
+            entry.sh.SetData(asset.shData.GetData<uint>());
+            var (texWidth, texHeight) = GaussianSplatAsset.CalcTextureSize(asset.splatCount);
+            var texFormat = GaussianSplatAsset.ColorFormatToGraphics(asset.colorFormat);
+            var tex = new Texture2D(texWidth, texHeight, texFormat, TextureCreationFlags.DontInitializePixels | TextureCreationFlags.IgnoreMipmapLimit | TextureCreationFlags.DontUploadUponCreate) { name = "GaussianColorData(shared)" };
+            tex.SetPixelData(asset.colorData.GetData<byte>(), 0);
+            tex.Apply(false, true);
+            entry.color = tex;
+            if (asset.chunkData != null && asset.chunkData.dataSize != 0)
+            {
+                entry.chunks = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
+                    (int)(asset.chunkData.dataSize / UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()),
+                    UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()) { name = "GaussianChunkData(shared)" };
+                entry.chunks.SetData(asset.chunkData.GetData<GaussianSplatAsset.ChunkInfo>());
+                entry.chunksValid = true;
+            }
+            else
+            {
+                entry.chunks = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1,
+                    UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()) { name = "GaussianChunkData(shared)" };
+                entry.chunksValid = false;
+            }
+            entry.bytes = (long)entry.pos.count * entry.pos.stride + (long)entry.other.count * entry.other.stride
+                        + (long)entry.sh.count * entry.sh.stride + (long)entry.chunks.count * entry.chunks.stride
+                        + (long)texWidth * texHeight * 4;
+            s_Entries[asset] = entry;
+            return true;
+        }
+
+        public static void Release(GaussianSplatAsset asset, Entry entry)
+        {
+            if (entry == null) return;
+            entry.refs--;
+            if (entry.refs > 0) return;
+            entry.pos?.Dispose(); entry.pos = null;
+            entry.other?.Dispose(); entry.other = null;
+            entry.sh?.Dispose(); entry.sh = null;
+            entry.chunks?.Dispose(); entry.chunks = null;
+            if (entry.color != null) { UnityEngine.Object.DestroyImmediate(entry.color); entry.color = null; }
+            if (asset != null) s_Entries.Remove(asset);
+            else
+            {
+                // asset detruit : on retire l'entree par valeur
+                var keys = new List<GaussianSplatAsset>(s_Entries.Keys);
+                foreach (var k in keys) if (s_Entries[k] == entry) s_Entries.Remove(k);
+            }
+        }
+    }
+
     [ExecuteInEditMode]
     public class Gaussian4DSplatRenderer : MonoBehaviour
     {
@@ -407,6 +507,27 @@ namespace GaussianSplatting4D.Runtime
         public GraphicsBuffer m_GpuTemporalDummy;
         [HideInInspector] public float m_TemporalCurrentTime = 0f;
 
+        // ── ITHACA Phase 4.1 : instances temporelles multiples ───────────────────────────────
+        // Partage des buffers GPU IMMUABLES de l'asset (positions, "other", SH, texture de couleur,
+        // chunks) entre tous les renderers qui utilisent le meme asset. Sans cela, chaque instance
+        // (actor independant, tranche d'echo temporel) garde sa propre copie : sur l'asset de ce
+        // projet, ~215 Mo par instance evitee. Les buffers de TRAVAIL (vue, tri, positions
+        // deplacees) restent prives : ils sont reecrits a chaque renderer et a chaque image.
+        // Desactive par defaut : aucun contenu existant ne change de comportement. Les outils
+        // d'EDITION du paquet (EditSetSplatCount, EditCopySplatsInto) refusent un renderer partage,
+        // car ils remplacent ces buffers.
+        [Tooltip("Partage les buffers GPU immuables de l'asset entre renderers du meme asset. " +
+                 "A n'activer que sur des renderers non edites (copies de scene, tranches temporelles).")]
+        public bool m_ShareAssetGpuBuffers = false;
+        // Buffer temporel (_SplatTemporal) fourni par l'appelant (SplatTemporalActor, partage entre
+        // tranches) : le renderer ne doit pas le detruire, sinon les autres instances perdent leur
+        // buffer a la desactivation de celle-ci.
+        [System.NonSerialized] public bool m_TemporalBufferExternal = false;
+        // Teinte multipliee a la couleur de chaque gaussienne au dessin. Blanc = rendu d'origine.
+        // Portee par un MaterialPropertyBlock par renderer : deux instances peuvent differer.
+        public Color m_Tint = Color.white;
+        [System.NonSerialized] internal GaussianSplatGpuAssetCache.Entry m_SharedAssetEntry;
+
         // Format du buffer temporel pour Splat4DUtilities.compute (_TemporalMode) : 0 = 4C4D, 1 = FreeTimeGS.
         // Lu sur l'asset : les assets crees avant FreeTimeGS valent 0 (comportement inchange).
         float TemporalMode => m_Asset != null && m_Asset.temporalFormat == GaussianSplatAsset.TemporalFormat.FreeTimeGS ? 1f : 0f;
@@ -462,6 +583,7 @@ namespace GaussianSplatting4D.Runtime
             public static readonly int Is4D = Shader.PropertyToID("_Is4D");
             public static readonly int TemporalMode = Shader.PropertyToID("_TemporalMode");
             public static readonly int SplatOpacityScale = Shader.PropertyToID("_SplatOpacityScale");
+            public static readonly int SplatTint = Shader.PropertyToID("_SplatTint");
             public static readonly int SplatSize = Shader.PropertyToID("_SplatSize");
             public static readonly int SplatCount = Shader.PropertyToID("_SplatCount");
             public static readonly int SHOrder = Shader.PropertyToID("_SHOrder");
@@ -542,32 +664,48 @@ namespace GaussianSplatting4D.Runtime
 
             m_Is4D = 0f; // reset, le player 4D le remet a 1 si present
             m_SplatCount = asset.splatCount;
-            m_GpuPosData = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.CopySource, (int) (asset.posData.dataSize / 4), 4) { name = "GaussianPosData" };
-            m_GpuPosData.SetData(asset.posData.GetData<uint>());
-            m_GpuOtherData = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.CopySource, (int) (asset.otherData.dataSize / 4), 4) { name = "GaussianOtherData" };
-            m_GpuOtherData.SetData(asset.otherData.GetData<uint>());
-            m_GpuSHData = new GraphicsBuffer(GraphicsBuffer.Target.Raw, (int) (asset.shData.dataSize / 4), 4) { name = "GaussianSHData" };
-            m_GpuSHData.SetData(asset.shData.GetData<uint>());
-            var (texWidth, texHeight) = GaussianSplatAsset.CalcTextureSize(asset.splatCount);
-            var texFormat = GaussianSplatAsset.ColorFormatToGraphics(asset.colorFormat);
-            var tex = new Texture2D(texWidth, texHeight, texFormat, TextureCreationFlags.DontInitializePixels | TextureCreationFlags.IgnoreMipmapLimit | TextureCreationFlags.DontUploadUponCreate) { name = "GaussianColorData" };
-            tex.SetPixelData(asset.colorData.GetData<byte>(), 0);
-            tex.Apply(false, true);
-            m_GpuColorData = tex;
-            if (asset.chunkData != null && asset.chunkData.dataSize != 0)
+
+            // ITHACA Phase 4.1 : buffers d'asset immuables, partages si demande (voir GaussianSplatGpuAssetCache).
+            m_SharedAssetEntry = null;
+            if (m_ShareAssetGpuBuffers && GaussianSplatGpuAssetCache.TryAcquire(asset, out var shared))
             {
-                m_GpuChunks = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
-                    (int) (asset.chunkData.dataSize / UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()),
-                    UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()) {name = "GaussianChunkData"};
-                m_GpuChunks.SetData(asset.chunkData.GetData<GaussianSplatAsset.ChunkInfo>());
-                m_GpuChunksValid = true;
+                m_SharedAssetEntry = shared;
+                m_GpuPosData = shared.pos;
+                m_GpuOtherData = shared.other;
+                m_GpuSHData = shared.sh;
+                m_GpuColorData = shared.color;
+                m_GpuChunks = shared.chunks;
+                m_GpuChunksValid = shared.chunksValid;
             }
             else
             {
-                // just a dummy chunk buffer
-                m_GpuChunks = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1,
-                    UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()) {name = "GaussianChunkData"};
-                m_GpuChunksValid = false;
+                m_GpuPosData = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.CopySource, (int) (asset.posData.dataSize / 4), 4) { name = "GaussianPosData" };
+                m_GpuPosData.SetData(asset.posData.GetData<uint>());
+                m_GpuOtherData = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.CopySource, (int) (asset.otherData.dataSize / 4), 4) { name = "GaussianOtherData" };
+                m_GpuOtherData.SetData(asset.otherData.GetData<uint>());
+                m_GpuSHData = new GraphicsBuffer(GraphicsBuffer.Target.Raw, (int) (asset.shData.dataSize / 4), 4) { name = "GaussianSHData" };
+                m_GpuSHData.SetData(asset.shData.GetData<uint>());
+                var (texWidth, texHeight) = GaussianSplatAsset.CalcTextureSize(asset.splatCount);
+                var texFormat = GaussianSplatAsset.ColorFormatToGraphics(asset.colorFormat);
+                var tex = new Texture2D(texWidth, texHeight, texFormat, TextureCreationFlags.DontInitializePixels | TextureCreationFlags.IgnoreMipmapLimit | TextureCreationFlags.DontUploadUponCreate) { name = "GaussianColorData" };
+                tex.SetPixelData(asset.colorData.GetData<byte>(), 0);
+                tex.Apply(false, true);
+                m_GpuColorData = tex;
+                if (asset.chunkData != null && asset.chunkData.dataSize != 0)
+                {
+                    m_GpuChunks = new GraphicsBuffer(GraphicsBuffer.Target.Structured,
+                        (int) (asset.chunkData.dataSize / UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()),
+                        UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()) {name = "GaussianChunkData"};
+                    m_GpuChunks.SetData(asset.chunkData.GetData<GaussianSplatAsset.ChunkInfo>());
+                    m_GpuChunksValid = true;
+                }
+                else
+                {
+                    // just a dummy chunk buffer
+                    m_GpuChunks = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1,
+                        UnsafeUtility.SizeOf<GaussianSplatAsset.ChunkInfo>()) {name = "GaussianChunkData"};
+                    m_GpuChunksValid = false;
+                }
             }
 
             m_GpuView = new GraphicsBuffer(GraphicsBuffer.Target.Structured, m_Asset.splatCount, kGpuViewDataSize);
@@ -767,6 +905,8 @@ namespace GaussianSplatting4D.Runtime
             mat.SetBuffer(Shader.PropertyToID("_SplatTemporal"), EnsureTemporalBuffer());
             mat.SetFloat(Shader.PropertyToID("_SplatCurrentTime"), m_TemporalCurrentTime);
             mat.SetTexture(Props.SplatColor, m_GpuColorData);
+            // Phase 4.1 : teinte par renderer (w = 1 -> teinte appliquee par le shader, 0 -> inchange).
+            mat.SetVector(Props.SplatTint, new Vector4(m_Tint.r, m_Tint.g, m_Tint.b, 1f));
             mat.SetBuffer(Props.SplatSelectedBits, m_GpuEditSelected ?? m_GpuPosData);
             mat.SetBuffer(Props.SplatDeletedBits, m_GpuEditDeleted ?? m_GpuPosData);
             mat.SetInt(Props.SplatBitsValid, m_GpuEditSelected != null && m_GpuEditDeleted != null ? 1 : 0);
@@ -784,15 +924,31 @@ namespace GaussianSplatting4D.Runtime
 
         void DisposeResourcesForAsset()
         {
-            DestroyImmediate(m_GpuColorData);
-
-            DisposeBuffer(ref m_GpuPosData);
-            DisposeBuffer(ref m_GpuOtherData);
-            DisposeBuffer(ref m_GpuSHData);
-            DisposeBuffer(ref m_GpuChunks);
+            // ITHACA Phase 4.1 : les buffers d'asset partages se liberent par compteur de references, ils ne
+            // sont pas detruits ici (une autre instance les utilise peut-etre encore).
+            if (m_SharedAssetEntry != null)
+            {
+                GaussianSplatGpuAssetCache.Release(m_Asset, m_SharedAssetEntry);
+                m_SharedAssetEntry = null;
+                m_GpuPosData = null;
+                m_GpuOtherData = null;
+                m_GpuSHData = null;
+                m_GpuColorData = null;
+                m_GpuChunks = null;
+            }
+            else
+            {
+                DestroyImmediate(m_GpuColorData);
+                DisposeBuffer(ref m_GpuPosData);
+                DisposeBuffer(ref m_GpuOtherData);
+                DisposeBuffer(ref m_GpuSHData);
+                DisposeBuffer(ref m_GpuChunks);
+            }
 
             DisposeBuffer(ref m_GpuView);
-            DisposeBuffer(ref m_GpuTemporalDummy);
+            // Buffer temporel fourni par l'appelant (partage entre tranches) : ne pas le detruire.
+            if (m_TemporalBufferExternal) m_GpuTemporalDummy = null;
+            else DisposeBuffer(ref m_GpuTemporalDummy);
             DisposeBuffer(ref m_GpuIndexBuffer);
             DisposeBuffer(ref m_GpuSortDistances);
             DisposeBuffer(ref m_GpuSortKeys);
@@ -1243,8 +1399,37 @@ namespace GaussianSplatting4D.Runtime
             return true;
         }
 
+        // ITHACA Phase 4.1 : les operateurs d'edition remplacent les buffers d'asset par des copies privees.
+        // Sur un renderer qui partage ces buffers, cela corromprait les autres instances : on refuse.
+        bool EnsureExclusiveAssetBuffers(string operation)
+        {
+            if (m_SharedAssetEntry == null) return true;
+            Debug.LogError($"{nameof(Gaussian4DSplatRenderer)} ({name}): {operation} remplace les buffers d'asset, " +
+                           "mais ce renderer les PARTAGE avec d'autres instances (m_ShareAssetGpuBuffers). " +
+                           "Desactiver le partage sur cette instance avant de l'editer.");
+            return false;
+        }
+
+        /// <summary>
+        /// Octets GPU detenus par ce renderer. assetBytes = donnees immuables de l'asset (partageables),
+        /// workBytes = buffers prives reecrits a chaque image, temporalBytes = buffer temporel.
+        /// </summary>
+        public void GetGpuMemory(out long assetBytes, out long workBytes, out long temporalBytes)
+        {
+            static long Bytes(GraphicsBuffer b) => b == null ? 0 : (long)b.count * b.stride;
+            assetBytes = Bytes(m_GpuPosData) + Bytes(m_GpuOtherData) + Bytes(m_GpuSHData) + Bytes(m_GpuChunks);
+            if (m_GpuColorData != null) assetBytes += (long)m_GpuColorData.width * m_GpuColorData.height * 4;
+            workBytes = Bytes(m_GpuView) + Bytes(m_GpuSortDistances) + Bytes(m_GpuSortKeys)
+                        + Bytes(m_GpuPosDisplaced) + Bytes(m_GpuIndexBuffer)
+                        + Bytes(m_GpuEditSelected) + Bytes(m_GpuEditDeleted) + Bytes(m_GpuEditCountsBounds);
+            temporalBytes = Bytes(m_GpuTemporalDummy);
+        }
+
+        public bool SharesAssetGpuBuffers => m_SharedAssetEntry != null;
+
         public void EditSetSplatCount(int newSplatCount)
         {
+            if (!EnsureExclusiveAssetBuffers(nameof(EditSetSplatCount))) return;
             if (newSplatCount <= 0 || newSplatCount > GaussianSplatAsset.kMaxSplats)
             {
                 Debug.LogError($"Invalid new splat count: {newSplatCount}");
@@ -1318,6 +1503,7 @@ namespace GaussianSplatting4D.Runtime
 
         public void EditCopySplatsInto(Gaussian4DSplatRenderer dst, int copySrcStartIndex, int copyDstStartIndex, int copyCount)
         {
+            if (dst != null && !dst.EnsureExclusiveAssetBuffers(nameof(EditCopySplatsInto))) return;
             EditCopySplats(
                 dst.transform,
                 dst.m_GpuPosData, dst.m_GpuOtherData, dst.m_GpuSHData, dst.m_GpuColorData, dst.m_GpuEditDeleted,

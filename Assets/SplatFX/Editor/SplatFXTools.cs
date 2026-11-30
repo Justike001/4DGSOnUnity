@@ -165,6 +165,9 @@ namespace SplatFX.EditorTools
         {
             "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/SplatFXHook.cs",
             "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs",
+            // Phase 4.1 : teinte par renderer (echo temporel, actor B) + partage des buffers
+            // d'asset immuables. Le miroir .shader.mirror n'est pas compile par Unity.
+            "Packages/com.frenchtouchfactory.ithaca-4dgs/Shaders/RenderGaussianSplats.shader",
         };
 
         // Points d'ancrage qui doivent rester presents dans le paquet.
@@ -179,6 +182,19 @@ namespace SplatFX.EditorTools
             ("Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs",
              "internal GraphicsBuffer FXPosDisplacedBuffer => m_GpuPosDisplaced;",
              "acces au buffer de positions pour le hook"),
+            // --- Phase 4.1 : instances temporelles multiples ---
+            ("Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs",
+             "public bool m_ShareAssetGpuBuffers = false;",
+             "partage opt-in des buffers d'asset immuables entre instances"),
+            ("Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs",
+             "internal static class GaussianSplatGpuAssetCache",
+             "cache a compteur de references des buffers d'asset"),
+            ("Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs",
+             "public bool m_TemporalBufferExternal = false;",
+             "buffer temporel fourni par l'appelant : ne pas le detruire"),
+            ("Packages/com.frenchtouchfactory.ithaca-4dgs/Shaders/RenderGaussianSplats.shader",
+             "if (_SplatTint.w > 0.5)",
+             "teinte par renderer, inchangee quand l'uniforme n'est pas lie (chemin 3D)"),
         };
 
         [MenuItem("SplatFX/Paquet/Enregistrer l'empreinte des modifications", priority = 40)]
