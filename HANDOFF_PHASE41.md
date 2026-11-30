@@ -210,9 +210,13 @@ Single / A/B / Echo / Timeline 四种模式；Play / Pause / Reset t / 方向；
 
 ## 11. Git checkpoint
 
-- 外层仓库：本轮提交（见 `git log`，message `Phase 4.1: ...`）。
-- 包内仓库：`Packages/com.frenchtouchfactory.ithaca-4dgs` 单独提交。
-- 新增/修改文件见提交内容；证据图像在 `Captures_Phase41/`。
+| 仓库 | commit | 内容 |
+|---|---|---|
+| 外层（`4DGSTest`） | **`f16a105`** | 全部新脚本、`SplatFX_TemporalLab.unity`、manifest、镜像、本文件、`Captures_Phase41/` 证据图与 `perf_phase41.csv` |
+| 包内（`Packages/com.frenchtouchfactory.ithaca-4dgs`，分支 `ab16/d3-composite-fix`） | **`ee38fa2`** | `Gaussian4DSplatRenderer.cs` + `RenderGaussianSplats.shader`（共享缓冲 / per-renderer tint / 外部时间缓冲） |
+| 上一轮 checkpoint（Phase 3） | `ef16f10` | 保留 |
+
+> 包内仓库位于 `.git` 受保护路径下，提交需要提升权限（本轮已执行）。
 
 ---
 
