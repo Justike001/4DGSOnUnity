@@ -14,14 +14,14 @@ TagManager:
   - UI
   - 
   - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
+  - GaussianEnvironment
+  - EnvironmentCollision
+  - PlayerBody
+  - MemoryInteraction
+  - MemoryFrozenMesh
+  - TeleportSurface
+  - XRInteractable
+  - DebugCollisionView
   - 
   - 
   - 
@@ -51,3 +51,4 @@ TagManager:
   - Light Layer 5
   - Light Layer 6
   - Light Layer 7
+  m_MigratedRenderPipelines: []
