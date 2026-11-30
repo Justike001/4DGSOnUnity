@@ -378,6 +378,10 @@ namespace SplatFX
             GUILayout.EndHorizontal();
             bridge.emissionRate = S("Emission Rate (/s)", bridge.emissionRate, 0f, 5000f, "F0");
 
+            GUILayout.BeginHorizontal();
+            CountBtn(10000, "10k"); CountBtn(30000, "30k"); CountBtn(50000, "50k"); CountBtn(100000, "100k");
+            GUILayout.EndHorizontal();
+
             // --- Taille / opacite
             GUILayout.Label("Aspect", s_Section);
             bridge.particleSize = S("Particle Size (m)", bridge.particleSize, 0.002f, 0.05f, "F3");
@@ -449,6 +453,16 @@ namespace SplatFX
             GUILayout.Label("render = " + bridge.renderMode + "   frame " + _frameMs.ToString("F1") + " ms");
         }
 
+        void CountBtn(int n, string label)
+        {
+            bool on = bridge.particleCount == n;
+            if (GUILayout.Button(on ? "> " + label : label, GUILayout.Height(22f)))
+            {
+                bridge.particleCount = n;   // EnsureBuffers redimensionne
+                bridge.Clear();
+            }
+        }
+
         void RenderModeBtn(SplatFXParticleBridge.RenderMode m, string label)
         {
             bool on = bridge.renderMode == m;
@@ -466,10 +480,10 @@ namespace SplatFX
                 case 1: // T1 Frozen Snapshot : 10000 gaussiennes figees, aucun mouvement
                     if (endpointPlayer != null) SetPlaybackTime(0.5f);
                     bridge.Clear();
-                    bridge.particleCount = 10000;
-                    bridge.particleSize = 0.005f;
+                    bridge.particleCount = 30000;
+                    bridge.particleSize = 0.010f;
                     bridge.particleOpacity = 1f;
-                    bridge.alphaGain = 0.4f;
+                    bridge.alphaGain = 0.6f;
                     bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
                     bridge.renderMode = SplatFXParticleBridge.RenderMode.OriginalColor;
                     bridge.simMode = SplatFXParticleBridge.SimMode.Liberate;
@@ -487,16 +501,16 @@ namespace SplatFX
                 case 2: // T2 Fine Dust : liberation fine, couleur d'origine
                     if (endpointPlayer != null) SetPlaybackTime(0.5f);
                     bridge.Clear();
-                    bridge.particleCount = 10000;
-                    bridge.particleSize = 0.006f;
+                    bridge.particleCount = 40000;
+                    bridge.particleSize = 0.008f;
                     bridge.particleOpacity = 1f;
-                    bridge.alphaGain = 0.4f;
+                    bridge.alphaGain = 0.5f;
                     bridge.colorMode = SplatFXParticleBridge.ColorMode.Original;
                     bridge.renderMode = SplatFXParticleBridge.RenderMode.OriginalColor;
                     bridge.simMode = SplatFXParticleBridge.SimMode.Liberate;
-                    bridge.wind = new Vector3(0.5f, 0.06f, 0f);
-                    bridge.gravity = 0.18f; bridge.drag = 0.45f; bridge.turbulence = 0.9f;
-                    bridge.lifetime = 3f;
+                    bridge.wind = new Vector3(0.7f, 0.06f, 0f);
+                    bridge.gravity = 0.18f; bridge.drag = 0.45f; bridge.turbulence = 1.2f;
+                    bridge.lifetime = 8f;
                     bridge.particlesPaused = false;
                     bridge.Emit();
                     if (rend != null) rend.m_OpacityScale = 1f;

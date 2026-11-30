@@ -251,19 +251,27 @@ namespace SplatFX
 
         void EnsureBuffers()
         {
-            int cap = Mathf.Clamp(particleCount, 256, 50000);
-            if (_snapshot == null)
-                _snapshot = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cap, kSnapshotStride)
-                    { name = "SplatFXSnapshot" };
-            if (_snapshotCounters == null)
-                _snapshotCounters = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 2, sizeof(uint))
-                    { name = "SplatFXSnapshotCounters" };
-            if (_sampleCounter == null)
-                _sampleCounter = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(uint))
-                    { name = "SplatFXSampleCounter" };
-            if (_particles == null)
-                _particles = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cap, kParticleStride)
-                    { name = "SplatFXParticles" };
+            // CRITIQUE : la capacite doit suivre particleCount. La version precedente
+            // ne creait les buffers qu'une fois, donc changer particleCount (ou un
+            // preset comme T3 a 2000) laissait la capacite figee et tout le reste
+            // etait borne par elle : impossible d'avoir plus de particules ensuite.
+            int cap = Mathf.Clamp(particleCount, 256, 100000);
+            if (_particles != null && _particles.count == cap && _snapshot != null && _snapshot.count == cap)
+                return;
+
+            ReleaseBuffers();
+            _snapshot = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cap, kSnapshotStride)
+                { name = "SplatFXSnapshot" };
+            _snapshotCounters = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 2, sizeof(uint))
+                { name = "SplatFXSnapshotCounters" };
+            _sampleCounter = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, sizeof(uint))
+                { name = "SplatFXSampleCounter" };
+            _particles = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cap, kParticleStride)
+                { name = "SplatFXParticles" };
+            if (_mat != null) _mat.SetBuffer(kParticles, _particles);
+            ActiveParticleCount = 0;
+            _hasSnapshot = false;
+            _ringCursor = 0;
         }
 
         void ReleaseBuffers()
@@ -593,7 +601,7 @@ namespace SplatFX
 
         void OnValidate()
         {
-            particleCount = Mathf.Clamp(particleCount, 256, 50000);
+            particleCount = Mathf.Clamp(particleCount, 256, 100000);
             if (Application.isPlaying) return;
             EnsureBuffers();
             EnsureMaterial();

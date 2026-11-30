@@ -166,3 +166,48 @@ Camera finale = `(2.08, 1.37, 0.05)`.
 > **Note sur T1** : `particlesPaused` est mis a `true` par `autoFreezeAfterEmit` au
 > **tick editeur suivant** (pas immediatement dans l'appel). En Play Mode c'est
 > instantane ; en edition il faut laisser tourner une image.
+
+---
+
+## 9. Correction majeure : la capacite des buffers ne suivait pas `particleCount`
+
+Symptome rapporte : T1 ne particulise que le torse (mains et jambes absentes), T2 ressemble
+a du duvet de pissenlit.
+
+**Cause racine (unique, verifiee) :** `EnsureBuffers()` ne creait les buffers **qu'une seule
+fois**. La capacite restait donc figee a la valeur du premier appel — en pratique **2000**,
+valeur laissee par le preset T3. Tout le reste etait borne par cette capacite :
+
+```
+ratio = clamp01(want*1.15/alive)  avec want = clamp(particleCount, 1, cap=2000)
+n     = clamp(acceptes, 0, cap=2000)
+```
+
+Mesure avant correction : `particleCount = 10000` -> **`actives = 2000`**.
+
+Consequences observees :
+- **T1** : 2000 particules pour tout le corps. Le torse est dense donc lisible ; les mains et
+  les jambes sont des surfaces fines avec peu de gaussiennes -> quasi aucun echantillon ->
+  elles disparaissent. Ce n'etait **pas** un probleme d'echantillonnage spatial : l'histogramme
+  vertical montrait bien une couverture, mais avec des effectifs par tranche ridicules
+  (tranche des pieds = 3 particules, tranche du haut = 1).
+- **T2** : 2000 particules qui volent = effet "duvet", pas de nuage.
+
+**Correction :**
+1. `EnsureBuffers()` **redimensionne** des que `particleCount` change (et rebinde `_Particles`
+   sur le materiau). Plafond porte de 50 000 a **100 000**.
+2. Presets retunes : **T1 = 30 000** particules, taille 0.010, alphaGain 0.6 ;
+   **T2 = 40 000**, taille 0.008, alphaGain 0.5, lifetime **8 s**, turbulence 1.2, wind 0.7.
+3. Boutons de capacite dans le panneau : **10k / 30k / 50k / 100k**.
+
+Mesure apres correction : `particleCount = 30000` -> **`actives = 30000`**, `echantillonnes = 30000`.
+
+> Lecon : un champ « capacite » modifiable a l'execution doit reellement redimensionner ses
+> buffers. Un `EnsureXxx()` qui sort tot sur `!= null` fige silencieusement tout le systeme.
+
+### Note sur la densite des extremites
+Meme a 30 000 particules, les mains et les pieds resteront plus clairses que le torse : ce sont
+des surfaces plus fines avec moins de gaussiennes actives a un instant donne. Si le rendu reste
+insuffisant, les leviers sont (par ordre de cout) : `particleCount` plus haut, `particleSize`
+plus gros, `alphaGain` plus fort. Un echantillonnage **pondere par alpha** serait la vraie
+solution mais n'est pas implemente.
