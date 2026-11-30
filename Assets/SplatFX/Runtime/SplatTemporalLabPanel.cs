@@ -381,8 +381,12 @@ namespace SplatFX
         void SectionPlayback()
         {
             GUILayout.Label("Playback (A)", s_Section);
+            if (!Application.isPlaying)
+                GUILayout.Label("Edition : la lecture continue exige Play Mode. Ici on regle l'instant a la main\n" +
+                                "(la pose est exacte, mais rien n'avance tout seul).");
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(playingA ? "Pause" : "Play", GUILayout.Width(70f), GUILayout.Height(24f)))
+            if (GUILayout.Button(Application.isPlaying ? (playingA ? "Pause" : "Play") : "Play (Play Mode)",
+                                 GUILayout.Width(120f), GUILayout.Height(24f)))
             {
                 SetPlayingA(!playingA);
                 _frozen = false;
