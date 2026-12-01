@@ -190,8 +190,9 @@ Hybrid 碰撞壳（直接由可见高斯拟合）仍然只留下 2.6 m² 可站�
 
 | 仓库 | commit |
 |---|---|
-| 外层（`4DGSTest`） | 见 `git log -1`（本轮提交 "Phase 4.2.1: corrected navigation analysis, hybrid collision, safe spawn"） |
+| 外层（`4DGSTest`） | **`125f8af`** — 全部 Phase 4.2.1 代码、`ITHACA_PCVRLab.unity`、`Captures_Phase421/`、本文件、`PCVR_MANUAL_TEST.md` 更新 |
 | 包内（`com.frenchtouchfactory.ithaca-4dgs`） | **未修改**（本轮不动 Gaussian Renderer），仍为 `7dbbfd8` |
+| 构建 | `Build/ITHACA_PCVRLab_P421/`（4.2.1，2026-12-01 16:59）；`Build/ITHACA_PCVRLab/`（4.2，2026-11-30 19:10）**保留** |
 
 ---
 
