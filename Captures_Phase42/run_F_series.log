@@ -1,0 +1,105 @@
+splat-transform v3.12.0 (5d5be2b)
+▸ [2/2] Output D:\VR_UnityProject\4DGSOnUnity\4DGSTest\AB16_Phase42_Work\collision\room_F1_geo005.voxel.json
+  · 1.95M gaussians · 0 SH bands
+  ▸ Build voxels
+    ▸ Building BVH
+    · Detecting GPU adapters...
+    ▸ Voxelizing [####################] 1.147s
+    ▸ Filtering
+    ▸ Loading grid
+      ▸ Loading grid [####################] 0.002s
+    ▸ Cropping
+      ▸ Scanning bounds [####################] 0.001s
+      ▸ Cropping grid [####################] 0.003s
+    ▸ Collision mesh
+      ▸ Extracting
+        · pre-merged vertices: 124K
+        · pre-merged triangles: 247K
+      ▸ Merging coplanar faces
+        · merged vertices: 71.6K
+        · merged triangles: 143K
+        · reduction: 42%
+    ▸ Building tree [####################] 0.003s
+    · octree depth: 6
+    · interior nodes: 1.37K
+    · mixed leaves: 5.29K
+    ▸ Writing
+      · room_F1_geo005.voxel.json (654B)
+      · room_F1_geo005.voxel.bin (67.7KB)
+      · room_F1_geo005.collision.glb (2.5MB)
+done in 8.398s  [peak cpu=860.8MB gpu=133.0MB]
+splat-transform v3.12.0 (5d5be2b)
+▸ [2/2] Output D:\VR_UnityProject\4DGSOnUnity\4DGSTest\AB16_Phase42_Work\collision\room_F2_indoor005.voxel.json
+  · 1.95M gaussians · 0 SH bands
+  ▸ Build voxels
+    ▸ Building BVH
+    · Detecting GPU adapters...
+    ▸ Voxelizing [####################] 1.377s
+    ▸ Filtering
+    ▸ Loading grid
+      ▸ Loading grid [####################] 0.002s
+    ▸ Fill exterior
+      ▸ Dilating [####################] 0.009s
+      ▸ Dilating [####################] 0.003s
+    ▸ Carve
+      ▸ Dilating [####################] 0.001s
+      ▸ BFS [....................] 0.006s
+      ▸ Dilating [####################] 0.001s
+      ▸ Scanning bounds [####################] 0.000s
+      ▸ Building grid [####################] 0.001s
+    ▸ Cropping
+      ▸ Scanning bounds [####################] 0.000s
+    ▸ Collision mesh
+      ▸ Extracting
+        · pre-merged vertices: 2.11K
+        · pre-merged triangles: 4.22K
+      ▸ Merging coplanar faces
+        · merged vertices: 900
+        · merged triangles: 1.79K
+        · reduction: 58%
+    ▸ Building tree [####################] 0.002s
+    · octree depth: 5
+    · interior nodes: 656
+    · mixed leaves: 858
+    ▸ Writing
+      · room_F2_indoor005.voxel.json (650B)
+      · room_F2_indoor005.voxel.bin (19.4KB)
+      · room_F2_indoor005.collision.glb (32.2KB)
+done in 4.904s  [peak cpu=841.6MB gpu=131.0MB]
+splat-transform v3.12.0 (5d5be2b)
+▸ [2/2] Output D:\VR_UnityProject\4DGSOnUnity\4DGSTest\AB16_Phase42_Work\collision\room_F3_indoor_fill005.voxel.json
+  · 1.95M gaussians · 0 SH bands
+  ▸ Build voxels
+    ▸ Building BVH
+    · Detecting GPU adapters...
+    ▸ Voxelizing [####################] 1.359s
+    ▸ Filtering
+    ▸ Loading grid
+      ▸ Loading grid [####################] 0.002s
+    ▸ Fill exterior
+      ▸ Dilating [####################] 0.019s
+      ▸ Dilating [####################] 0.003s
+    ▸ Fill floor
+      ▸ Dilating [####################] 0.001s
+      ▸ Column walk [####################] 0.000s
+      ▸ Dilating [####################] 0.000s
+      ▸ Combining [####################] 0.000s
+    ▸ Cropping
+      ▸ Scanning bounds [####################] 0.001s
+    ▸ Collision mesh
+      ▸ Extracting
+        · pre-merged vertices: 124K
+        · pre-merged triangles: 251K
+      ▸ Merging coplanar faces
+        · merged vertices: 73.7K
+        · merged triangles: 149K
+        · reduction: 40%
+    ▸ Building tree [####################] 0.007s
+    · octree depth: 6
+    · interior nodes: 1.74K
+    · mixed leaves: 5.88K
+    ▸ Writing
+      · room_F3_indoor_fill005.voxel.json (653B)
+      · room_F3_indoor_fill005.voxel.bin (88.7KB)
+      · room_F3_indoor_fill005.collision.glb (2.6MB)
+done in 6.657s  [peak cpu=889.9MB gpu=131.0MB]

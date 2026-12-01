@@ -1,0 +1,30 @@
+splat-transform v3.12.0 (5d5be2b)
+▸ [2/2] Output D:\VR_UnityProject\4DGSOnUnity\4DGSTest\AB16_Phase42_Work\collision\room_A_voxel005.voxel.json
+  · 2M gaussians · 0 SH bands
+  ▸ Build voxels
+    ▸ Building BVH
+    · Detecting GPU adapters...
+    ▸ Voxelizing [####################] 1.544s
+    ▸ Filtering
+    ▸ Loading grid
+      ▸ Loading grid [####################] 0.002s
+    ▸ Cropping
+      ▸ Scanning bounds [####################] 0.001s
+      ▸ Cropping grid [####################] 0.004s
+    ▸ Collision mesh
+      ▸ Extracting
+        · pre-merged vertices: 181K
+        · pre-merged triangles: 361K
+      ▸ Merging coplanar faces
+        · merged vertices: 108K
+        · merged triangles: 215K
+        · reduction: 40%
+    ▸ Building tree [####################] 0.005s
+    · octree depth: 7
+    · interior nodes: 2.09K
+    · mixed leaves: 7.63K
+    ▸ Writing
+      · room_A_voxel005.voxel.json (663B)
+      · room_A_voxel005.voxel.bin (98.3KB)
+      · room_A_voxel005.collision.glb (3.7MB)
+done in 5.457s  [peak cpu=819.1MB gpu=135.5MB]

@@ -22,8 +22,10 @@
 | L2 t=0.5 冻结高斯碰撞 Mesh | **实验成功**：49 357 高斯 → 3 973 顶点 / 7 874 三角 | §9 |
 | 现有 FX / Temporal 入口 | 25 键 World Space 面板（可射线点击）+ 键盘 | §10 |
 | XR 渲染侦察 | 源码结论 + 1 处最小修复（culling mask） | §11 |
-| Windows x64 Development Build | 见 §13（脚本已就绪，构建结果以日志为准） | §13 |
-| Git checkpoint | §12 | |
+| Windows x64 Development Build | **成功**：`Build/ITHACA_PCVRLab/ITHACA_PCVRLab.exe` | §13 |
+| 用户手动 PCVR 测试指引 | `PCVR_MANUAL_TEST.md` | — |
+| 出生点 | 程序化验证通过，但房间走道被行李袋占据 → 观感偏挤，**待用户确认** | §5、§14 |
+| Git checkpoint | 外层 `91fe7ea` / 包内 `7dbbfd8` | §12 |
 
 ---
 
@@ -93,7 +95,15 @@ PlayerSettings.m_StereoRenderingPath = 0 (Multi Pass)
 - 所有 `--filter-box` / `--seed-pos` 必须给**翻转后**的坐标（实测：用 PLY 坐标过滤得到 0 个高斯，用翻转坐标得到 1 946 364 个）；
 - 生成的 `.collision.glb` 也是翻转坐标，导入 Unity 时必须把 `(-x,-y,z)` 烘进顶点（`IthacaCollisionImport.ImportOne` 已实现，且交换三角形绕序以适配 Unity 的 CW 正面约定）。
 
-**另一个实测**：PLY 的 `scale_0..2` 被 splat-transform 按 log 解释（单高斯探针 scale=0 → 2 m 半径盒）。本房间 PLY 的 scale 列实际是**线性**米值（中位数 3.2 mm）。这会让每个高斯的体素足迹被放大到 ~2σ(=2×exp(scale))，实测造成约 0.25–0.35 m 的向外膨胀——这与 §3 的对照网格吻合，也是为什么最终把 `FloorFallback` 打开而不是依赖填充网格的最低面。
+**另一个实测（重要，且纠正过一次早期误判）**：PLY 的 `scale_0..2` 是**标准 log 编码**（不是线性）。
+`--stats` 打印的是 *线性 σ*（中位数 3.2 mm、最大 0.687 m），一开始被误读成"存了线性值、被 exp 放大"；
+用 `AB16_Phase42_Work/tools/normalise_ply.mjs` 做了一次"线性→log 再编码"的对照实验，结果只有
+**5 / 6 000 000** 个 scale 数值 ≥ 0 —— 即文件本来就是 log 域，此前的怀疑不成立。该实验产物
+`room_N1_geo005` / `room_N2_indoor005` 与 F1/F3 的顶点数几乎相同（71.6K/73.6K），也印证了这一点（保留为反证记录）。
+
+**碰撞壳相对视觉外扩约 0.25–0.35 m 的真实原因**：0.05 m 体素 + 体素化按高斯 2σ 支撑膨胀，
+以及少量大尺度高斯（σ 最大 0.69 m）把周围区域一并标记为实心。这是体素碰撞的固有近似，不是坐标错误——
+从房间内部向下打射线时，地板命中高度与 `floorY=-0.0393` 的偏差在 ±0.10 m 内的占 38%（其余为家具或扫描空洞）。
 
 ---
 
@@ -113,6 +123,7 @@ PlayerSettings.m_StereoRenderingPath = 0 (Multi Pass)
 | R0/R1/R2 | `--filter-cluster` + 0.05/0.025 + fill/carve | 16 K / 37.5 K | 32 K / 75 K | 10–17 s | **失败**：seed 坐标系错误，cluster 未生效 |
 | **F1** | `--filter-box`（翻转坐标）+ `0.05` + `smooth`，**未 carve** | **71 583** | **143 250** | 8.4 s | **几何原始对照网格**（场景内 `RoomCollisionMesh_GeoOnly`） |
 | **F3** | 同上 + `--voxel-external-fill 1.6` + `--voxel-floor-fill 1.6`，**未 carve** | **73 690** | **149 456** | 6.7 s | **主碰撞网格**（场景内 `RoomCollisionMesh`） |
+| N1/N2 | 与 F1/F3 相同参数，但输入换成"scale/opacity 重新编码"的 PLY | 71.5 K / 73.6 K | 143 K / 149 K | 4.1 / 4.8 s | 反证实验：与 F1/F3 几乎相同 → 原 PLY 编码本来就是标准 log |
 | L2 | 冻结人物 PLY（t=0.5），`0.02` + smooth | 3 973 | 7 874 | 0.83 s | §9 |
 
 F1/F3 的精确命令行（可复现）：
@@ -326,7 +337,16 @@ HUD：`P42_HUD`（挂在 XR 摄像机上的 World Space Canvas）显示 FPS、�
 
 ## 12. Git checkpoint
 
-见 `HANDOFF_PHASE42.md` 与根目录 `CHECKPOINT_PHASE42.txt`（外层 commit、包内 commit、构建产物路径）。
+| 仓库 | commit | 内容 |
+|---|---|---|
+| 外层（`4DGSTest`） | **`91fe7ea`** | 全部 Phase 4.2 脚本、`ITHACA_PCVRLab.unity`、碰撞 Mesh 资产与材质、`HANDOFF_PHASE42.md`、`PCVR_MANUAL_TEST.md` |
+| 外层（证据补交） | 见 `git log -1 --format=%h` 的后续提交 | `Captures_Phase42/`（物理验证 JSON、关键截图、碰撞生成日志） |
+| 包内（`Packages/com.frenchtouchfactory.ithaca-4dgs`，分支 `ab16/d3-composite-fix`） | **`7dbbfd8`** | `GaussianSplatRenderer.cs` / `Gaussian4DSplatRenderer.cs`：gather 尊重摄像机 culling mask |
+| 上一轮 checkpoint（Phase 4.1） | `f16a105` / `ee38fa2` | 保留 |
+
+> 说明：`AB16_Phase*_Work/` 属于 `.gitignore` 中的可再生实验目录（Phase 4.1 起就是如此），
+> 因此本轮把需要留档的证据复制到 **`Captures_Phase42/`**（与 `Captures_Phase41/` 同一约定）。
+> 包内 `.git` 位于受保护路径，提交需要提升权限；本轮已执行。
 
 ---
 
@@ -334,11 +354,29 @@ HUD：`P42_HUD`（挂在 XR 摄像机上的 World Space Canvas）显示 FPS、�
 
 - 菜单 `SplatFX/Phase 4.2/6. Add scene to build settings`
 - 菜单 `SplatFX/Phase 4.2/7. Build Windows x64 (Development)` → `Build/ITHACA_PCVRLab/ITHACA_PCVRLab.exe`
+- **构建结果（MEASURED）**：`BuildResult.Succeeded`，Development build，产物 155 MB 目录：
+  `ITHACA_PCVRLab.exe` 0.6 MB、`UnityPlayer.dll` 87.3 MB、`GameAssembly.dll` 53.1 MB、`D3D12/`、`ITHACA_PCVRLab_Data/`。
+  构建期间日志：`Logs/shadercompiler-*.log`（DX11/DX12 + STEREO_INSTANCING_ON 变体均编译成功）。
+  **未运行该 exe**（运行 PCVR 构建需要 SteamVR + PICO Connect 串流，属于用户手动步骤）。
 - 日志：`%LOCALAPPDATA%\Unity\Editor\Editor.log`；运行期验证 JSON：`AB16_Phase42_Work/reports/physics_validation.json`
+  （留档副本 `Captures_Phase42/physics_validation.json`）。
 
 ---
 
-## 14. 本轮明确未做
+## 14. 已知限制（必须随交付说明，且都不是"静默失败"）
+
+1. **出生点观感偏挤（Pending User Test）**。程序按"胶囊无重叠 + 脚下真实地板 + 8 方向净空最大化"选出
+   `(1.750, -0.049, 4.350)`；该房间走道被拆下的行李袋占据，碰撞壳对软物体偏保守，首帧可能被近处几何挡住。
+   这不是物理失败（19/19 通过），但属于体验问题，交由用户实测反馈后再调。
+2. **UI 面板依赖 URP Camera Stack**：4D 高斯合成器用 `ZTest Always` 整屏覆盖，World Space UI 会被压住，
+   因此面板/HUD 由 `P42_UICamera`（Overlay camera，只渲染 `XRInteractable` 层）绘制。
+   若某个 XR runtime 不支持 overlay 相机堆叠，面板可能不可见 —— 此时全部功能仍可用键盘（§10）。
+3. **PICO 手柄 profile**：Unity OpenXR 不含 PICO 专用 profile，经 SteamVR 时可能需要手动绑定（§1.3、`PCVR_MANUAL_TEST.md` §1）。
+4. **碰撞壳与视觉偏差 5–10 cm**（体素 0.05 + 重建噪声）；扫描地板约 30% 空洞，由 `FloorFallback` 兜底。
+5. **L2 冻结网格只对 t=0.5 有效**，改变时间会立即禁用（设计如此）。
+6. **相机 m_StereoRenderingPath = Multi Pass**：Single Pass Instanced 未做头显验证，留待用户按现场表现切换。
+
+## 15. 本轮明确未做
 
 - 未操作/连接 PICO 4 Ultra，未做任何头显内验收；**HMD = Pending User Test**。
 - 未构建 Android APK，未引入 PICO Unity Integration SDK（理由见 §1.2）。
