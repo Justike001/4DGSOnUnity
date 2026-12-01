@@ -341,6 +341,8 @@ HUD：`P42_HUD`（挂在 XR 摄像机上的 World Space Canvas）显示 FPS、�
 |---|---|---|
 | 外层（`4DGSTest`） | **`91fe7ea`** | 全部 Phase 4.2 脚本、`ITHACA_PCVRLab.unity`、碰撞 Mesh 资产与材质、`HANDOFF_PHASE42.md`、`PCVR_MANUAL_TEST.md` |
 | 外层（证据补交） | **`a5d7cad`** | `Captures_Phase42/`（物理验证 JSON、关键截图、碰撞生成日志）、本文件修正、checkpoint 记录 |
+| 外层（最终交付图） | **`c4905ae`** | `Captures_Phase42/FINAL_P42_lab_establishing.png`、`FINAL_P42_collision_overlay.png`、出生点姿态复位 |
+| **本轮最终 HEAD** | **`c4905ae`**（外层）/ **`7dbbfd8`**（包内） | 工作区 clean |
 | 包内（`Packages/com.frenchtouchfactory.ithaca-4dgs`，分支 `ab16/d3-composite-fix`） | **`7dbbfd8`** | `GaussianSplatRenderer.cs` / `Gaussian4DSplatRenderer.cs`：gather 尊重摄像机 culling mask |
 | 上一轮 checkpoint（Phase 4.1） | `f16a105` / `ee38fa2` | 保留 |
 
