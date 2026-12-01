@@ -36,21 +36,26 @@ namespace SplatFX.Editor
         }
 
         [MenuItem("SplatFX/Phase 4.2/7. Build Windows x64 (Development)", priority = 426)]
-        public static void BuildWindows64()
+        public static void BuildWindows64() => BuildWindows64To(OutputDir);
+
+        [MenuItem("SplatFX/Phase 4.2.1/6. Build Windows x64 (Development, v4.2.1)", priority = 436)]
+        public static void BuildWindows64P421() => BuildWindows64To("Build/ITHACA_PCVRLab_P421");
+
+        public static void BuildWindows64To(string outDir)
         {
             RegisterScene();
-            Directory.CreateDirectory(OutputDir);
+            Directory.CreateDirectory(outDir);
             var options = new BuildPlayerOptions
             {
                 scenes = new[] { ScenePath },
-                locationPathName = Path.Combine(OutputDir, ExeName).Replace('\\', '/'),
+                locationPathName = Path.Combine(outDir, ExeName).Replace('\\', '/'),
                 target = BuildTarget.StandaloneWindows64,
                 targetGroup = BuildTargetGroup.Standalone,
                 options = BuildOptions.Development,
             };
             var report = BuildPipeline.BuildPlayer(options);
             var sum = report.summary;
-            Debug.Log($"[ITHACA 4.2] Build {sum.result}: {sum.totalSize / (1024f * 1024f):F1} MB, " +
+            Debug.Log($"[ITHACA] Build {sum.result}: {sum.totalSize / (1024f * 1024f):F1} MB, " +
                       $"errors={sum.totalErrors} warnings={sum.totalWarnings} -> {sum.outputPath}");
             if (sum.result != BuildResult.Succeeded)
                 throw new Exception("Build failed: " + sum.result);

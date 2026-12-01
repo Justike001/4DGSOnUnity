@@ -91,15 +91,28 @@ namespace SplatFX.Editor
                 gaussianRenderer = roomRoot.GetComponentInChildren<GaussianSplatting4D.Runtime.GaussianSplatRenderer>(true);
             if (gaussianRenderer == null) throw new Exception("StaticRoomRoot has no GaussianSplatRenderer");
 
-            Transform gaussianVisual = GetOrCreateChild(roomRoot.transform, "GaussianVisual", removeMarker: false);
-            if (gaussianRenderer.transform == roomRoot.transform)
+            // Phase 4.2.1: never destroy/duplicate the renderer component (Phase 4.2's copy+destroy
+            // failed with "Can't remove GaussianSplatRenderer because AB16StaticQualityMode depends on
+            // it", leaving two renderers). Instead rename the existing root to GaussianVisual, create
+            // a fresh empty StaticRoomRoot above it and reparent — component references are preserved.
+            Transform gaussianVisual;
+            if (roomRoot.GetComponent<GaussianSplatting4D.Runtime.GaussianSplatRenderer>() != null)
             {
-                // Move the component (and its serialized state) onto the child without touching the asset.
-                var copy = gaussianVisual.gameObject.AddComponent<GaussianSplatting4D.Runtime.GaussianSplatRenderer>();
-                UnityEditorInternal.ComponentUtility.CopyComponent(gaussianRenderer);
-                UnityEditorInternal.ComponentUtility.PasteComponentValues(copy);
-                UnityEngine.Object.DestroyImmediate(gaussianRenderer);
-                gaussianRenderer = copy;
+                roomRoot.name = "GaussianVisual";
+                gaussianVisual = roomRoot.transform;
+                var newRoot = new GameObject("StaticRoomRoot");
+                if (roomRoot.transform.parent != null)
+                    newRoot.transform.SetParent(roomRoot.transform.parent, false);
+                newRoot.transform.position = roomRoot.transform.position;
+                newRoot.transform.rotation = roomRoot.transform.rotation;
+                newRoot.transform.localScale = roomRoot.transform.localScale;
+                gaussianVisual.SetParent(newRoot.transform, true);
+                roomRoot = newRoot;
+                log.AppendLine("  hierarchy: renamed original root to GaussianVisual, new StaticRoomRoot above it (no component copy)");
+            }
+            else
+            {
+                gaussianVisual = GetOrCreateChild(roomRoot.transform, "GaussianVisual", removeMarker: false);
             }
             gaussianVisual.gameObject.layer = LayerGaussianEnvironment;
             roomRoot.layer = LayerDefaultOr(roomRoot, "Default");
@@ -135,6 +148,21 @@ namespace SplatFX.Editor
             floorGo.gameObject.layer = LayerEnvironmentCollision;
             floorGo.gameObject.SetActive(true);
             log.AppendLine("  FloorFallback enabled at y=" + (FloorY - 0.06f).ToString("F3") + " (top at " + (FloorY - 0.01f).ToString("F3") + ")");
+
+            // Phase 4.2.1: build the hybrid box proxies from the visible gaussians and make them the
+            // default collision set (the auto voxel mesh leaves no standable floor inside the room).
+            var hybridBuilt = IthacaHybridCollision.BuildInto(collisionRoot, out string hybridReport);
+            log.AppendLine(hybridReport);
+            var hybridDefault = hybridBuilt != null ? hybridBuilt.transform : null;
+            if (hybridDefault != null)
+            {
+                hybridDefault.gameObject.SetActive(true);
+                if (collision != null) collision.SetActive(false);
+                if (geoOnly != null) geoOnly.SetActive(false);
+                floorGo.gameObject.SetActive(false);
+                Physics.SyncTransforms();
+                log.AppendLine("  hybrid collision is the default set (auto mesh off, floor fallback off)");
+            }
 
             // ---- camera ---------------------------------------------------------
             GameObject oldCamRoot = FindRoot(scene, "MainCamera");
@@ -186,7 +214,33 @@ namespace SplatFX.Editor
             debugView.walkLayerMask = 1 << LayerEnvironmentCollision;
 
             var hud = BuildHud(xrRoot, log);
-            var panel = BuildTestPanel(scene, spawn, toCentre.normalized, actor, echo, fx, dust, debugView, hud, proxies, xrRoot, log);
+            // Phase 4.2.1: collision set switch + player safety (reset spawn, teleport depenetration)
+            var collisionSwitchGo = FindRoot(scene, Marker + "CollisionMode");
+            if (collisionSwitchGo != null) UnityEngine.Object.DestroyImmediate(collisionSwitchGo);
+            collisionSwitchGo = new GameObject(Marker + "CollisionMode");
+            var collisionSwitch = collisionSwitchGo.AddComponent<IthacaCollisionModeSwitch>();
+            collisionSwitch.autoMeshSet = collision;
+            var hybridRoot = FindChild(collisionRoot, "HybridCollision");
+            collisionSwitch.hybridSet = hybridRoot != null ? hybridRoot.gameObject : null;
+            collisionSwitch.floorFallback = floorGo.gameObject;
+            collisionSwitch.hybridAvailable = hybridRoot != null;
+            collisionSwitch.mode = hybridRoot != null ? IthacaCollisionModeSwitch.Mode.Hybrid
+                                                      : IthacaCollisionModeSwitch.Mode.AutoMesh;
+
+            var spawnMarker = FindRoot(scene, Marker + "SpawnPoint");
+            if (spawnMarker == null) spawnMarker = new GameObject(Marker + "SpawnPoint");
+            spawnMarker.transform.position = spawn + Vector3.up * 0.02f;
+            spawnMarker.transform.rotation = Quaternion.Euler(0f, spawnRotation.eulerAngles.y, 0f);
+
+            var safety = GetOrAdd<IthacaPlayerSafety>(xrRoot);
+            safety.xrOrigin = xrRoot.transform;
+            safety.controller = xrRoot.GetComponent<CharacterController>();
+            safety.spawnPoint = spawnMarker.transform;
+            safety.spawnPosition = spawnMarker.transform.position;
+            safety.environmentLayer = LayerEnvironmentCollision;
+
+            var panel = BuildTestPanel(scene, spawn, toCentre.normalized, actor, echo, fx, dust, debugView, hud, proxies, xrRoot,
+                                       collisionSwitch, safety, log);
             BuildUiOverlayCamera(xrRoot, log);
 
             // ---- desktop locomotion --------------------------------------------
@@ -210,8 +264,6 @@ namespace SplatFX.Editor
             validator.roomCollider = collision != null ? collision.GetComponent<MeshCollider>() : null;
             validator.floorFallback = floorGo.GetComponent<Collider>();
             validator.proxies = proxies;
-            var spawnMarker = new GameObject(Marker + "SpawnPoint");
-            spawnMarker.transform.position = spawn + Vector3.up * 0.02f;
             validator.spawnPoint = spawnMarker.transform;
             validator.runOnStart = false;
             log.AppendLine("  physics validator attached (run from Play Mode: IthacaPhysicsValidator.Begin)");
@@ -630,8 +682,27 @@ namespace SplatFX.Editor
         /// </summary>
         static Vector3 FindSpawnPoint(MeshCollider roomCollider, System.Text.StringBuilder log)
         {
-            Vector3 prior = new Vector3(1.576f, FloorY, 0.610f);   // Phase 6.3 establishing camera
-            if (roomCollider == null) return prior;
+            // Phase 4.2.1: validated from the navigation analysis (navgrid_Hybrid.json).
+            // The reconstruction has no continuous walkable path; the largest standable pocket is
+            // 0.85 m2 around (3.09, 0.34). The spawn is placed at its centre and re-verified here.
+            var validated = new[]
+            {
+                new Vector3(3.09f, FloorY, 0.34f),
+                new Vector3(1.25f, FloorY, 1.03f),
+                new Vector3(4.36f, FloorY, 4.21f),
+                new Vector3(3.06f, FloorY, 5.58f),
+            };
+            foreach (var cand in validated)
+            {
+                if (!FloorAt(cand, out Vector3 ground)) continue;
+                if (Mathf.Abs(ground.y - FloorY) > 0.15f) continue;
+                var stand = new Vector3(cand.x, ground.y, cand.z);
+                if (!CapsuleFree(stand, PlayerRadius, PlayerHeight)) continue;
+                log.AppendLine($"  spawn (validated pocket): {stand:F3}");
+                return stand;
+            }
+
+            Vector3 prior = new Vector3(1.576f, FloorY, 0.610f);
 
             // Spiral search outwards from the validated establishing viewpoint: the closest open
             // standing spot to the viewpoint the room was signed off from in earlier phases.
@@ -730,23 +801,23 @@ namespace SplatFX.Editor
             root.transform.SetParent(collisionRoot, false);
             root.layer = LayerTeleportSurface;
 
-            var pads = new List<Vector3>();
-            for (float x = 1.30f; x <= 5.00f; x += 0.35f)
+            // Phase 4.2.1: pads are placed only at the centroids of the *validated* walkable pockets
+            // found by the navigation analysis, so a teleport can never drop the player into furniture.
+            var pockets = new[]
             {
-                for (float z = 0.40f; z <= 5.45f; z += 0.35f)
-                {
-                    var p = new Vector3(x, FloorY, z);
-                    if (!FloorAt(p, out Vector3 ground)) continue;
-                    if (Mathf.Abs(ground.y - FloorY) > 0.10f) continue;
-                    var stand = new Vector3(x, ground.y, z);
-                    if (!CapsuleFree(stand, 0.22f, PlayerHeight)) continue;
-                    bool near = false;
-                    foreach (var q in pads) if (Vector2.Distance(new Vector2(q.x, q.z), new Vector2(x, z)) < 0.50f) { near = true; break; }
-                    if (near) continue;
-                    pads.Add(stand);
-                    if (pads.Count >= 16) break;
-                }
-                if (pads.Count >= 16) break;
+                new Vector3(3.09f, FloorY, 0.34f),
+                new Vector3(1.25f, FloorY, 1.03f),
+                new Vector3(4.36f, FloorY, 4.21f),
+                new Vector3(3.06f, FloorY, 5.58f),
+            };
+            var pads = new List<Vector3>();
+            foreach (var p in pockets)
+            {
+                if (!FloorAt(p, out Vector3 ground)) continue;
+                if (Mathf.Abs(ground.y - FloorY) > 0.15f) continue;
+                var stand = new Vector3(p.x, ground.y, p.z);
+                if (!CapsuleFree(stand, PlayerRadius, PlayerHeight)) continue;
+                pads.Add(stand);
             }
 
             int i = 0;
@@ -858,7 +929,9 @@ namespace SplatFX.Editor
 
         static IthacaXRTestPanel BuildTestPanel(Scene scene, Vector3 spawn, Vector3 facing, SplatTemporalActor actor, SplatTemporalEcho echo,
                                                 SplatFXController fx, SplatFXParticleBridge dust, IthacaPhysicsDebugView debugView,
-                                                IthacaRuntimeHUD hud, IthacaActorProxies proxies, GameObject xrRoot, System.Text.StringBuilder log)
+                                                IthacaRuntimeHUD hud, IthacaActorProxies proxies, GameObject xrRoot,
+                                                IthacaCollisionModeSwitch collisionSwitch, IthacaPlayerSafety safety,
+                                                System.Text.StringBuilder log)
         {
             var existing = FindRoot(scene, Marker + "TestPanel");
             if (existing != null) UnityEngine.Object.DestroyImmediate(existing);
@@ -879,7 +952,7 @@ namespace SplatFX.Editor
             root.AddComponent<CanvasScaler>();
             root.AddComponent<GraphicRaycaster>();
             var rt = root.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(1080f, 430f);
+            rt.sizeDelta = new Vector2(1080f, 470f);
             root.transform.localScale = Vector3.one * 0.0011f;
 
             var bg = new GameObject("BG");
@@ -898,6 +971,8 @@ namespace SplatFX.Editor
             panel.debugView = debugView;
             panel.hud = hud;
             panel.proxies = proxies;
+            panel.collisionSwitch = collisionSwitch;
+            panel.playerSafety = safety;
             var camT = FindDeep(xrRoot.transform, "Main Camera");
             panel.head = camT != null ? camT.GetComponent<Camera>() : null;
 
@@ -909,13 +984,22 @@ namespace SplatFX.Editor
                 new[] { ("Reveal .25", "SetRadialReveal", 0.25f), ("Reveal .6", "SetRadialReveal", 0.6f), ("Repulsion", "SetRepulsion", 0f), ("Ripple", "SetRipple", 0f), ("Fine Dust", "ToggleDust", 0f) },
                 new[] { ("Gaussian Only", "SetRoomView", 0f), ("Collision Only", "SetRoomView", 1f), ("Gauss+Collision", "SetRoomView", 2f), ("Wireframe", "SetRoomView", 3f), ("Walkable", "SetRoomView", 4f) },
                 new[] { ("Select Actor", "SelectActorFromController", 0f), ("HUD", "ToggleHud", 0f), ("t=0.5", "SetTimeNormalized", 0.5f), ("Speed 1x", "SetSpeed", 1f), ("Speed .25x", "SetSpeed", 0.25f) },
+                new[] { ("Reset Spawn", "ResetSpawn", 0f), ("Collision: Auto", "SetCollisionMode", 0f), ("Collision: Hybrid", "SetCollisionMode", 1f), ("Hide UI", "TogglePanel", 0f), ("Panel", "TogglePanel", 0f) },
             };
 
             const float bw = 200f, bh = 62f, sx = 8f, sy = 8f;
             int cols = 5;
             float totalW = cols * bw + (cols - 1) * sx;
             float startX = -(totalW * 0.5f) + bw * 0.5f;
-            float startY = 215f - bh * 0.5f - 12f;
+            float startY = 275f - bh * 0.5f - 12f;
+
+            // Everything except the collapse toggle lives in "Rows" so the panel can be hidden
+            // while a single always-visible button restores it (required for a headset session).
+            var rowsGo = new GameObject("Rows");
+            rowsGo.transform.SetParent(root.transform, false);
+            var rowsRt = rowsGo.AddComponent<RectTransform>();
+            rowsRt.anchorMin = Vector2.zero; rowsRt.anchorMax = Vector2.one;
+            rowsRt.offsetMin = Vector2.zero; rowsRt.offsetMax = Vector2.zero;
 
             for (int r = 0; r < rows.Count; r++)
             {
@@ -923,7 +1007,7 @@ namespace SplatFX.Editor
                 {
                     var (label, method, arg) = rows[r][c];
                     var bgo = new GameObject($"BTN_{method}_{r}_{c}");
-                    bgo.transform.SetParent(root.transform, false);
+                    bgo.transform.SetParent(rowsGo.transform, false);
                     var bimg = bgo.AddComponent<Image>();
                     bimg.color = new Color(0.16f, 0.2f, 0.26f, 1f);
                     var btn = bgo.AddComponent<Button>();
@@ -948,7 +1032,30 @@ namespace SplatFX.Editor
                 }
             }
 
-            // EventSystem with the XR UI module so controller rays can click the panel.
+            // always-visible collapse/restore button, outside the collapsible "Rows" container
+            {
+                var bgo = new GameObject("BTN_TogglePanel");
+                bgo.transform.SetParent(root.transform, false);
+                var bimg = bgo.AddComponent<Image>();
+                bimg.color = new Color(0.35f, 0.42f, 0.55f, 1f);
+                var btn = bgo.AddComponent<Button>();
+                btn.targetGraphic = bimg;
+                var tglRt = bgo.GetComponent<RectTransform>();
+                tglRt.sizeDelta = new Vector2(200f, 54f);
+                tglRt.anchoredPosition = new Vector2(startX + 4 * (bw + sx), startY - 6 * (bh + sy));
+                var tgo = new GameObject("Label");
+                tgo.transform.SetParent(bgo.transform, false);
+                var txt = tgo.AddComponent<Text>();
+                txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                txt.text = "HIDE / SHOW UI";
+                txt.fontSize = 20; txt.color = Color.white; txt.alignment = TextAnchor.MiddleCenter;
+                var trt = tgo.GetComponent<RectTransform>();
+                trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+                trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+                AddListener(btn, panel, "TogglePanel", 0f);
+            }
+
+            panel.rowsRoot = rowsGo;
             GameObject es = null;
             foreach (var go in UnityEngine.Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 es = go.gameObject;

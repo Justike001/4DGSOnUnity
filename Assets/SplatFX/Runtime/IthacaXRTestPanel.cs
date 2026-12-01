@@ -24,6 +24,11 @@ namespace SplatFX
         public Transform rightController;
         public Camera head;
 
+        [Header("Phase 4.2.1 targets")]
+        public IthacaCollisionModeSwitch collisionSwitch;
+        public IthacaPlayerSafety playerSafety;
+        public GameObject rowsRoot;          // the collapsible part of the panel (everything but the toggle)
+
         [Header("Defaults")]
         public int defaultEchoCount = 2;
         public float echoInterval = 0.12f;
@@ -66,6 +71,10 @@ namespace SplatFX
             if (kb.pKey.wasPressedThisFrame) ToggleSpatialTimeline();
             if (kb.hKey.wasPressedThisFrame) ToggleHud();
             if (kb.digit9Key.wasPressedThisFrame) SelectActorFromController();
+            if (kb.f6Key.wasPressedThisFrame) TogglePanel();
+            if (kb.f7Key.wasPressedThisFrame) SetCollisionMode(0);
+            if (kb.f8Key.wasPressedThisFrame) SetCollisionMode(1);
+            if (kb.f9Key.wasPressedThisFrame) ResetSpawn();
         }
 
         void UpdateReadout()
@@ -81,6 +90,8 @@ namespace SplatFX
             if (dust != null)
                 s += $"dust {(dust.enabled && dust.ActiveParticleCount > 0 ? dust.ActiveParticleCount + " pts" : "off")}\n";
             if (debugView != null) s += $"room {debugView.mode}\n";
+            if (collisionSwitch != null) s += collisionSwitch.Describe() + "\n";
+            if (playerSafety != null) s += $"spawn resets={playerSafety.resets} depen={playerSafety.overlapsResolved}\n";
             if (proxies != null) s += $"L2 {(proxies.frozenMeshActive ? "on" : "off")}  {proxies.lastSelection}\n";
             s += lastAction;
             hud.SetExtra(s);
@@ -184,6 +195,29 @@ namespace SplatFX
         public void SetRoomView(int mode) { if (debugView) { debugView.Apply(mode); lastAction = "room " + (IthacaPhysicsDebugView.ViewMode)mode; } }
 
         public void ToggleHud() { if (hud) { hud.ToggleVisible(); lastAction = "hud toggled"; } }
+
+        // ---- Phase 4.2.1 ------------------------------------------------------
+        public void TogglePanel()
+        {
+            if (rowsRoot == null) return;
+            bool show = !rowsRoot.activeSelf;
+            rowsRoot.SetActive(show);
+            lastAction = show ? "panel shown" : "panel hidden (toggle button stays)";
+        }
+
+        public void SetCollisionMode(int mode)
+        {
+            if (collisionSwitch == null) { lastAction = "no collision switch"; return; }
+            collisionSwitch.SetMode(mode);
+            lastAction = collisionSwitch.Describe();
+        }
+
+        public void ResetSpawn()
+        {
+            if (playerSafety == null) { lastAction = "no player safety"; return; }
+            playerSafety.ResetSpawn();
+            lastAction = playerSafety.lastEvent;
+        }
 
         // ---- actor selection --------------------------------------------------
         public void SelectActorFromController()

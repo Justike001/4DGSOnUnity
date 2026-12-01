@@ -1,0 +1,57 @@
+{
+  "phase": "4.2.1",
+  "scene": "Assets/SplatFX/Scenes/ITHACA_PCVRLab.unity",
+  "generatedAt": "2026-12-01T17:11:17",
+  "note": "Desktop / editor verification only. HMD status: Pending User Verification.",
+  "controller": {
+    "radius": 0.24,
+    "stepOffset": 0.25,
+    "runtimeHeightWithoutHmd": 1.36,
+    "slopeLimit": 50,
+    "height": 1.7,
+    "skinWidth": 0.02
+  },
+  "navigation": {
+    "standable": {
+      "C_ExtFill": 13,
+      "A_F3": 13,
+      "Hybrid": 117,
+      "B_F1": 14
+    },
+    "largestPocketM2": 0.9,
+    "continuousPath": false,
+    "interiorCells": 815
+  },
+  "smokeTest": [
+    {
+      "ok": true,
+      "name": "collision_mode_default",
+      "detail": "hybrid boxes"
+    },
+    {
+      "ok": true,
+      "name": "spawn_capsule_free",
+      "detail": "capsule at (3.090,-0.039,0.340) is clear of environment"
+    },
+    {
+      "ok": true,
+      "name": "reset_spawn",
+      "detail": "spawn reset to (3.09,-0.02,0.34) (capsule free)"
+    },
+    {
+      "ok": true,
+      "name": "teleport_targets",
+      "detail": "4/4 validated pads pass ValidateTeleportTarget"
+    },
+    {
+      "ok": true,
+      "name": "exclusive_collision_switch",
+      "detail": "auto => mesh on / hybrid off ; hybrid => mesh off / hybrid on"
+    },
+    {
+      "ok": true,
+      "name": "panel_hide_restore",
+      "detail": "rows hidden and restored by the persistent toggle"
+    }
+  ]
+}

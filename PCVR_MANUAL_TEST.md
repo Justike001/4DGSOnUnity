@@ -1,16 +1,22 @@
-# ITHACA — PCVR 手动测试指引（Phase 4.2）
+# ITHACA — PCVR 手动测试指引（Phase 4.2 / 4.2.1）
 
 > 本文件是**给你（用户）亲自戴头显测试**用的。Agent 没有操作 PICO 4 Ultra、没有连接 PICO Connect、
-> 没有做任何头显内验收。**HMD 验收状态：Pending User Test。**
+> 没有做任何头显内验收。**HMD 验收状态：Pending User Verification。**
+>
+> **Phase 4.2.1 重要更新**：用实际 CharacterController 参数重测后，房间**没有连续通行路径**
+> （详见 `HANDOFF_PHASE421.md` §2）。当前场景保证的是：安全出生、原地环视、口袋内小范围移动、
+> 以及 4 个已验证落点之间的传送。默认碰撞模式已改为 **Hybrid**（自动体素网格在房间内几乎无法站立）。
 
 ---
 
 ## 0. 一分钟摘要
 
 - 场景：`Assets/SplatFX/Scenes/ITHACA_PCVRLab.unity`
-- 构建：`Build/ITHACA_PCVRLab/ITHACA_PCVRLab.exe`（Development build）
-- 物理验证（桌面）：19/19 PASS，`AB16_Phase42_Work/reports/physics_validation.json`
-- 你会看到：宿舍 3DGS 房间 + 4DGS 人物 + 悬浮测试面板（右手射线可点）+ 头顶 HUD
+- 构建：`Build/ITHACA_PCVRLab_P421/ITHACA_PCVRLab.exe`（4.2.1，Development）
+      上一版保留在 `Build/ITHACA_PCVRLab/`（4.2）
+- 物理验证（桌面）：见 `HANDOFF_PHASE421.md` §2/§3；Play Mode 冒烟测试：出生胶囊 free、4/4 传送点 valid、碰撞切换互斥
+- 你会看到：宿舍 3DGS 房间 + 4DGS 人物 + 世界空间面板（30 按钮 + 常驻 HIDE/SHOW UI）+ 头顶 HUD
+- **预期移动范围很小**：出生口袋约 0.9×0.9 m，这是本次重建数据的上限，不是 bug
 
 ---
 
@@ -56,13 +62,18 @@
 | 8 | Temporal Echo | `Echo ON/OFF`、`Echo ×2` / `×4`（默认 2，最多 4），`Spatial Timeline` | |
 | 9 | Fine Dust | `Fine Dust` 开关 | |
 
-**面板按钮**（25 个，右手射线点击；也可以用键盘，见第 5 节）：
+**面板按钮**（30 个 + 1 个常驻折叠键，右手射线点击；也可以用键盘，见第 5 节）：
 
 - 第一行：`Play/Pause` `Reverse` `Step -1` `Step +1` `Reset t`
 - 第二行：`Echo ON/OFF` `Echo x2` `Echo x4` `Spatial Timeline` `Freeze`
 - 第三行：`Reveal .25` `Reveal .6` `Repulsion` `Ripple` `Fine Dust`
 - 第四行：`Gaussian Only` `Collision Only` `Gauss+Collision` `Wireframe` `Walkable`
 - 第五行：`Select Actor` `HUD` `t=0.5` `Speed 1x` `Speed .25x`
+- 第六行：`Reset Spawn` `Collision: Auto` `Collision: Hybrid` `Hide UI` `Panel`
+- 右下角常驻：`HIDE / SHOW UI`（面板折叠后仍然可点，用来恢复）
+
+> `Collision: Auto` 是**对照**：切过去后你会几乎无法站立（自动体素网格在房间内只剩 13 个可站立格）。
+> 这不是场景坏了，是 Phase 4.2.1 要证明的结论。测完请切回 `Collision: Hybrid`。
 
 ---
 
@@ -96,6 +107,8 @@
 | I | 尘埃 | O | 冻结 |
 | P | Spatial Timeline | H | HUD 开关 |
 | 9 | 从右手选择人物 | F1–F5 | 房间视图模式 |
+| **F6** | **隐藏/恢复面板** | **F7** | **碰撞切到 Auto（对照用）** |
+| **F8** | **碰撞切到 Hybrid（默认）** | **F9** | **Reset Spawn** |
 
 > 桌面输入与 XR 输入**互斥**：检测到 XR 设备激活时 `IthacaDesktopLocomotion` 自动关闭。
 
@@ -103,16 +116,18 @@
 
 ## 6. 已知限制（请测试时留意）
 
-1. **出生点偏挤**：程序按"胶囊体无重叠 + 脚下是真实地板 + 8 方向净空最大"选出出生点
-   `(1.75, -0.049, 4.35)`（靠窗一侧）。该房间的走道被搬空的行李袋占据，碰撞网格对这些软物体偏保守，
-   因此第一眼可能被近处几何挡住。**建议先按一次右手摇杆转身，或直接走到/传送到房间中部。**
-   这一点明确列为 **Pending User Test**：如果实际观感不可接受，请记录你所在位置，下一轮会按你的反馈调整出生点。
-2. **碰撞壳与视觉存在约 5–10 cm 偏差**（0.05 m 体素 + 重建噪声），属于本轮已记录的精度上限。
-3. **扫描地板有约 30% 空洞**，已用 `FloorFallback` 薄盒兜底（不会掉出房间）。
-4. **UI 面板可见性依赖 URP Camera Stack**（`P42_UICamera` 作为 overlay camera）。若头显内看不到面板，
-   说明当前 XR runtime 不支持 overlay 相机堆叠 —— 此时请全部改用第 5 节键盘（HUD 同样可能不可见，
-   请用 Game 视图镜像或 `AB16_Phase42_Work/reports`）。
-5. **PICO 手柄 profile** 见第 1 节第 3 条。
+1. **房间没有连续通行路径（本轮实测结论）**。房间底面 18.3 m²，用实际控制器（1.70 m / 0.24 m / skin 0.02）
+   只有 **117 个 0.15 m 格**可站立（2.6 m²），分成 19 个互不相连的口袋，最大 0.9 m²。
+   出生点 `(3.09, −0.039, 0.34)` 就在最大口袋里。**这是重建数据的真实情况**，不是碰撞配置错误：
+   Hybrid 碰撞完全由"看得见的高斯"拟合而来，仍然只剩这些空间。
+2. **运行时胶囊会被 XRI 改写**：没有头显时 `CharacterControllerDriver` 把胶囊高度改成 1.36 m（摄像机高度）；
+   戴头显后随你的身高变化。静态分析用的是 1.70 m（保守）。因此实机可站立面积可能**略大于**报告值。
+3. **Hybrid 盒体是 0.05 m 量化**，边界有 ±2.5 cm 台阶误差；贴近床/袋时可能看到轻微视觉穿插。
+4. **空气墙没有完全消除**：Hybrid 仍有约 68 格"阻挡但视觉为空"（量化 + 视觉透明阈值造成），
+   自动网格是 125–128 格。
+5. **传送落点只有 4 个**（对应 4 个最大口袋），没有任意点传送。
+6. **UI 面板可见性依赖 URP Camera Stack**（`P42_UICamera` overlay）。若头显内看不到面板，请用键盘（第 5 节）。
+7. **PICO 手柄 profile** 见第 1 节第 3 条。
 
 ---
 
