@@ -26212,19 +26212,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_BackGroundColor.a
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_BackGroundColor.b
-      value: 0.022
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_BackGroundColor.g
-      value: 0.012
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_BackGroundColor.r
-      value: 0.008
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 1767192439, guid: f6336ac4ac8b4d34bc5072418cdc62a0, type: 3}
       propertyPath: m_CullingMask.m_Bits
@@ -66859,6 +66859,72 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 0.32, y: 0.29999998, z: 0.020000001}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!1 &1821638387
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1821638390}
+  - component: {fileID: 1821638389}
+  - component: {fileID: 1821638388}
+  m_Layer: 0
+  m_Name: Spatial Album
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1821638388
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1821638387}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4681cb8015664441b7a6eb441f95709, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SplatFXPassthroughProbe
+--- !u!114 &1821638389
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1821638387}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a68a75b8ea96b5541bc0e86d0690c533, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SpatialAlbum
+  movie: {fileID: 32900000, guid: 47b3ba1b5ff313c4a85b977e83da955c, type: 3}
+  glass: {fileID: 4800000, guid: 31448a9df33da2a4bbf01e2322790721, type: 3}
+  memory: {fileID: 1715969460}
+  room: {fileID: 950089765}
+  previewSeconds: 7.2
+  glassOpacity: 0.58
+  passthrough: 1
+  stage: 0
+  scripted: 0
+--- !u!4 &1821638390
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1821638387}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1824835897
 GameObject:
   m_ObjectHideFlags: 0
@@ -73653,57 +73719,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 0.92, y: 0.29999998, z: 0.020000001}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!1 &2034342393
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 2034342395}
-  - component: {fileID: 2034342394}
-  m_Layer: 0
-  m_Name: Spatial Album
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &2034342394
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2034342393}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a68a75b8ea96b5541bc0e86d0690c533, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SpatialAlbum
-  movie: {fileID: 32900000, guid: 47b3ba1b5ff313c4a85b977e83da955c, type: 3}
-  glass: {fileID: 4800000, guid: 31448a9df33da2a4bbf01e2322790721, type: 3}
-  memory: {fileID: 1715969460}
-  room: {fileID: 950089765}
-  previewSeconds: 7.2
-  stage: 0
-  scripted: 0
---- !u!4 &2034342395
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2034342393}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2034538866
 GameObject:
   m_ObjectHideFlags: 0
@@ -77552,4 +77567,4 @@ SceneRoots:
   - {fileID: 1533791387}
   - {fileID: 390470694}
   - {fileID: 1090784699}
-  - {fileID: 2034342395}
+  - {fileID: 1821638390}

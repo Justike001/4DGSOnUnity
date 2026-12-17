@@ -29,6 +29,14 @@ namespace SplatFX.Editor
             album.memory=Object.FindAnyObjectByType<DormMemory>();
             album.room=GameObject.Find("GaussianVisual").GetComponent<GaussianSplatRenderer>();
             album.room.m_ShaderSplats=fill;
+            album.gameObject.AddComponent<SplatFXPassthroughProbe>();
+            // Passthrough-ready presentation: transparent camera background (the real world shows
+            // through on a headset) and no HDR/MSAA on the colour buffer.
+            var cam=Camera.main;
+            cam.clearFlags=CameraClearFlags.SolidColor;
+            cam.backgroundColor=new Color(0f,0f,0f,0f);
+            cam.allowHDR=false;
+            cam.allowMSAA=false;
             if(!EditorSceneManager.SaveScene(scene,Path))throw new System.IO.IOException(Path);
         }
     }

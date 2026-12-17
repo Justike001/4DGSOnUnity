@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/SplatFX/Scenes/ITHACA_SpatialAlbum.unity
+    guid: 69a634462a04dae4aa313fe264e2cf66
+  - enabled: 1
     path: Assets/SplatFX/Scenes/ITHACA_DormMemory.unity
     guid: 25211d9bf5ecb9e41847c01013ae8617
   - enabled: 1

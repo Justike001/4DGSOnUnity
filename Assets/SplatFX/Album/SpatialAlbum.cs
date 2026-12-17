@@ -14,6 +14,11 @@ namespace SplatFX
         public GaussianSplatRenderer room;
         [Tooltip("Zero plays the entire video.")]
         public float previewSeconds = 7.2f;
+        [Range(0,1)]
+        [Tooltip("Frosted glass opacity of the floating album pane.")]
+        public float glassOpacity = 0.58f;
+        [Tooltip("Switch on PICO colour passthrough when running on device with the PICO OpenXR SDK.")]
+        public bool passthrough = true;
         public enum Stage { Watch, Collect, Release, LookAround, Memory }
         public Stage stage;
         public VideoPlayer Player {get; private set;}
@@ -48,6 +53,7 @@ namespace SplatFX
             baseScale=new Vector3(.96f,2.08f,1f);
             panel.localScale=baseScale;
             mat=new Material(glass);
+            mat.SetFloat("_GlassAlpha",Mathf.Clamp01(glassOpacity));
             sheet.GetComponent<MeshRenderer>().sharedMaterial=mat;
             rt=new RenderTexture(1280,720,0,RenderTextureFormat.ARGB32)
                 {useMipMap=true,autoGenerateMips=true,filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
@@ -68,6 +74,8 @@ namespace SplatFX
             memory.title.gameObject.SetActive(false);
             memory.hint.gameObject.SetActive(false);
             memory.cueGroup.gameObject.SetActive(false);
+            if(passthrough && Application.platform==RuntimePlatform.Android)
+                SpatialPassthrough.SetEnabled(true);
             Restart();
         }
 
@@ -83,6 +91,10 @@ namespace SplatFX
             seq.ResetToIdle();
             seq.card.SetInteractable(false);
             seq.card.canvasGroup.alpha=0;
+            // The opening view is passthrough only: cull the 2M-splat dorm and keep the 4D
+            // actor renderer off the GPU until the album is opened or its sequence runs.
+            ShowRoom(false);
+            if(seq.targetRenderer)seq.targetRenderer.enabled=false;
             stage=Stage.Watch;
             elapsed=opening=gather=travel=0;
             rewinding=Ready=false;
@@ -97,6 +109,9 @@ namespace SplatFX
             Player.sendFrameReadyEvents=true;
             Player.Play();
             BindFrame();
+            // The room shader clips against this plane; publish it before the first frame so
+            // the dorm never flashes in front of the album (a zero matrix gives a NaN normal).
+            Shader.SetGlobalMatrix("_AlbumPlane",panel.localToWorldMatrix);
             Shader.SetGlobalVector(clock,new Vector4(1,0,-1,0));
         }
 
@@ -180,13 +195,17 @@ namespace SplatFX
                 }
                 mat.SetFloat("_Playback",Mathf.Clamp01((float)Player.time/Mathf.Max(.1f,length)));
                 bool aimed=Vector3.Angle(eye.forward,panel.position-eye.position)<28;
-                if(!press && !(aimed && (left.pinchDown || right.pinchDown)))return;
-                Player.Pause();
-                stage=Stage.Collect;
-                elapsed=0;
+                if(press || (aimed && (left.pinchDown || right.pinchDown)))
+                {
+                    Player.Pause();
+                    stage=Stage.Collect;
+                    elapsed=0;
+                }
             }
             if(stage==Stage.Collect || stage==Stage.Release)
             {
+                // The dorm is only revealed through the doorway once the pane is opened.
+                ShowRoom(true);
                 // The door stays where it is. Opening only cuts a hole you can walk through.
                 if(stage==Stage.Collect)
                 {
@@ -223,9 +242,20 @@ namespace SplatFX
             Shader.SetGlobalVector(clock,new Vector4(portal?1:0,stage==Stage.Watch?0:gather,0,Time.time));
         }
 
+        void ShowRoom(bool show)
+        {
+            if(!room || !eye)return;
+            var cam=eye.GetComponent<Camera>();
+            if(!cam)cam=Camera.main;
+            if(!cam)return;
+            int bit=1<<room.gameObject.layer;
+            if(show)cam.cullingMask|=bit;else cam.cullingMask&=~bit;
+        }
+
         void OnDisable()=>Shader.SetGlobalVector(clock,Vector4.zero);
         void OnDestroy()
         {
+            if(SpatialPassthrough.Active)SpatialPassthrough.SetEnabled(false);
             if(Player)Player.Stop();
             Shader.SetGlobalTexture("_AlbumFrame",null);
             if(rt){rt.Release();Destroy(rt);}

@@ -1,0 +1,16 @@
+gpu=Direct3D12 / NVIDIA GeForce RTX 5080
+platform=WindowsEditor unity=6000.6.8f1
+screen=910x505 xrActive=False eyeTexture=0x0
+camera=Main Camera clear=SolidColor bg=RGBA(0.000, 0.000, 0.000, 0.000)
+passthroughAvailable=False active=False
+albumReady=True after=1.51s
+room=GaussianVisual splats=2000000 active=True rendererEnabled=True culled=True actorRendererEnabled=False
+stage[watch]=Watch playing=True videoTime=1.30 panel=(2.89, 1.02, 2.62) scale=0.96
+capture[watch]=alpha0=85.0% alphaFull=1.1% alphaMid=13.9% mean=25.9 centreAlpha=156 cornerAlpha=0 centreRGBA=180,193,197,161
+stage[open]=Release time=0.34 roomCulled=False
+capture[open]=alpha0=80.1% alphaFull=13.2% alphaMid=6.7% mean=39.9 centreAlpha=251 cornerAlpha=0 centreRGBA=161,181,193,255
+stage[room]=Memory time=0.00 roomActive=True
+capture[room]=alpha0=0.0% alphaFull=92.8% alphaMid=7.2% mean=254.9 centreAlpha=254 cornerAlpha=254 centreRGBA=165,192,212,255
+stage[memory]=Memory seq=Revealed actorOpacity=1.00 particles=0 sceneShader=SplatFX/RoomFromFilm
+lastPassInfo=une vue · camera 910x505 · cible intermediaire · ecran 910x505 · oeil 0x0 · retournement False · profondeur scene
+capture[memory]=alpha0=0.0% alphaFull=89.6% alphaMid=10.4% mean=254.8 centreAlpha=254 cornerAlpha=254 centreRGBA=160,174,182,255

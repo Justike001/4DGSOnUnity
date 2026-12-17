@@ -1,0 +1,28 @@
+Passthrough-ready spatial album — validation summary
+======================================================
+Backup before changes:
+  git commit e978829 (tag/branch pre-passthrough-20261217_211114)
+  ../_AB16_BACKUPS/4DGSTest_pre_PICO_passthrough_20261217_211114
+
+Scene: Assets/SplatFX/Scenes/ITHACA_SpatialAlbum.unity
+
+Editor Direct3D12 (NVIDIA RTX 5080):   editor_d3d12/report.txt
+  watch : alpha0=85.0%  alphaFull=1.1%  alphaMid=13.9%  centreAlpha=156  cornerAlpha=0
+  open  : alpha0=80.1%  alphaFull=13.2% alphaMid=6.7%   centreAlpha=251  cornerAlpha=0
+  room  : alpha0=0.0%   alphaFull=92.8% alphaMid=7.2%   centreAlpha=254
+  memory: alpha0=0.0%   alphaFull=89.6% alphaMid=10.4%  centreAlpha=254
+          seq=Revealed actorOpacity=1.00 particles=0
+          room (2,000,000 splats) culled=True during watch, culled=False when opened
+          actor renderer disabled during watch, enabled/revealed at memory
+
+Standalone player Vulkan (same RHI as PICO Android; NVIDIA RTX 5080): win_vulkan/report.txt
+  watch : alpha0=85.0%  alphaFull=1.1%  alphaMid=13.9%  centreAlpha=157  cornerAlpha=0
+  open  : alpha0=80.1%  alphaFull=13.2% alphaMid=6.7%   centreAlpha=251  cornerAlpha=0
+  room  : alpha0=0.0%   alphaFull=92.8% alphaMid=7.2%   centreAlpha=254
+  memory: alpha0=0.0%   alphaFull=89.7% alphaMid=10.3%  centreAlpha=254
+          seq=Revealed actorOpacity=1.00 particles=0
+
+PNG captures keep RGBA (premultiplied result, alpha = coverage for the headset compositor).
+*_over_world.png are previews composited over Captures_Passthrough/mock_world.jpg.
+Build: Build/Passthrough_Win64_Vulkan/SpatialAlbum.exe (temporary Vulkan-only Standalone build;
+ProjectSettings Windows graphics APIs restored to D3D12, D3D11).
