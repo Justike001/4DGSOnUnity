@@ -8,8 +8,16 @@
 // Aucun readback CPU. Tout est analytique et sans etat cache.
 
 #pragma kernel CSSpawnFromSnapshot
+#pragma kernel CSSpawnFromCard
 #pragma kernel CSSimulate
 #pragma kernel CSKillAll
+#include "../Shaders/MemorySweep.hlsl"
+
+Texture2D<float4> _Frame;
+SamplerState sampler_Frame;
+float4x4 _Face;
+float4 _Crop;
+int _Stream;
 
 struct SnapEntry
 {
@@ -17,6 +25,16 @@ struct SnapEntry
     float alpha;
     float3 rgb;
     uint id;
+};
+
+// Echantillon de la carte video (Phase 4.3) : position monde + couleur.
+// 32 octets, aligne sur 2 x float4.
+struct CardSample
+{
+    float3 pos;
+    float pad0;
+    float3 rgb;
+    float pad1;
 };
 
 // Particule : 64 octets (4 x float4 alignes).
@@ -34,11 +52,23 @@ struct Particle
 
 RWStructuredBuffer<SnapEntry> _Snapshot;
 StructuredBuffer<uint> _SnapshotCounters;   // [1] = nombre d'entrees valides
+StructuredBuffer<CardSample> _CardSamples;
 RWStructuredBuffer<Particle> _Particles;
 uint _ParticleCapacity;
 uint _SpawnCount;          // combien de particules creer (<= capacite)
 uint _SpawnCursor;         // slot de depart (ring buffer)
 uint _SpawnSeed;           // varie a chaque emission : trajectoires differentes
+
+// Parametres de la transition carte -> 4DGS (Phase 4.3, mode 3).
+float3 _CardCenter;
+float3 _Arrival;
+float3 _CardNormal;
+float _CardScatter;
+float _TransitionTime;
+float _FlightDuration;
+float _FlightDelay;
+float _ArcHeight;
+float _Swirl;
 
 float _SimDt;
 uint  _SimMode;            // 0 = liberation (vent/gravite), 1 = extraction (main), 2 = reassemblage
@@ -119,6 +149,53 @@ void CSSpawnFromSnapshot(uint3 id : SV_DispatchThreadID)
     _Particles[slot] = p;
 }
 
+// Initialisation de la transition "carte -> 4DGS" (Phase 4.3).
+// - la couleur et la position de depart viennent de la carte (CPU -> _CardSamples) ;
+// - la cible vient du snapshot 4DGS (indices [0.._SpawnCount-1], deja echantillonne) ;
+// - p.vel memorise le point de depart (reutilise par CSSimulate mode 3 : trajectoire
+//   analytique, aucune integration numerique n'est necessaire).
+// Le nombre de particules est decide cote CPU (n <= echantillons carte ET <= snapshot).
+[numthreads(64, 1, 1)]
+void CSSpawnFromCard(uint3 id : SV_DispatchThreadID)
+{
+    uint i = id.x;
+    if (i >= _SpawnCount) return;
+
+    uint slot = (_SpawnCursor + i) % _ParticleCapacity;
+    CardSample c = _CardSamples[i % max(_SpawnCount, 1u)];
+    SnapEntry e = _Snapshot[i % max(_SpawnCount, 1u)];
+
+    uint rid = i * 747796405u + _SpawnSeed;
+    float3 rnd = FXRandDir(rid, 53u);
+    float3 start = c.pos
+                 + _CardNormal * (0.004 + 0.020 * FXHash01(rid * 2654435761u + 1u))
+                 + rnd * (_CardScatter * FXHash01(rid * 2246822519u + 2u));
+
+    Particle p;
+    p.pos = start;
+    p.vel = start;                 // mode 3 : "vel" = point de depart de la trajectoire
+    p.size = _ParticleSize * (0.55 + 0.9 * FXHash01(rid * 747796405u + 3u));
+    p.target = e.pos;
+    p.lifeMax = _Lifetime;
+    p.life = _Lifetime;
+    p.seed = FXHash01(rid * 3266489917u + 11u);
+    p.rgb = _ColorMode == 1u ? _Tint.rgb : c.rgb;
+    if (_Stream)
+    {
+        // Low discrepancy points cover the portrait even for a partial snapshot.
+        float2 uv = frac((i + .5) * float2(.75487766, .56984029));
+        float2 xy = abs((uv - .5) * float2(1,1.778)) - float2(.424,.813);
+        if (length(max(xy,0)) > .076) uv = .5 + (uv-.5)*.92;
+        p.vel = p.pos = mul(_Face, float4(uv,0,1)).xyz;
+        p.rgb = _Frame.SampleLevel(sampler_Frame, _Crop.xy+uv*_Crop.zw, 0).rgb;
+        // This mode uses lifeMax as launch order. Lifetime is controlled by the sequence.
+        p.lifeMax = launchOrder(uv);
+        p.size = 0;
+    }
+
+    _Particles[slot] = p;
+}
+
 // Integration d'une image. Le mode change le comportement, pas le stockage.
 [numthreads(64, 1, 1)]
 void CSSimulate(uint3 id : SV_DispatchThreadID)
@@ -149,6 +226,59 @@ void CSSimulate(uint3 id : SV_DispatchThreadID)
         p.pos = lerp(p.pos, p.target, k);
         p.vel = lerp(p.vel, float3(0, 0, 0), saturate(k * 2.0));
     }
+    else if (_SimMode == 3u)     // carte -> 4DGS : trajectoire analytique en courbe
+    {
+        float3 start = p.vel;    // point de depart stocke par CSSpawnFromCard
+        if (_Stream)
+        {
+            float age = _TransitionTime - _FlightDelay*p.lifeMax;
+            float t = saturate(age / (_FlightDuration * (.78 + .22*p.seed)));
+            float ease = t*t*(3-2*t);
+            float arch = 4*t*(1-t);
+            float3 axis = normalize(p.target-start + 1e-5);
+            float3 side = normalize(cross(axis,float3(0,1,0))+1e-5);
+            float lane = floor(p.seed*3);
+            float dust = FXHash01(i*157u+13u);
+            float phi = lane*2.0944 + t*5.6 + (dust-.5)*.67;
+            float spread = _Swirl * (.63 + .30*FXHash01(i+79u));
+            float3 curve = side*cos(phi) + float3(0,.72,0)*sin(phi);
+            float3 path = lerp(start,p.target,ease);
+            float3 spine = lerp(_CardCenter,_Arrival,ease);
+            p.pos = lerp(path,spine,.86*arch*arch)
+                  + arch*(float3(0,_ArcHeight,0) + spread*curve)
+                  + FXRandDir(i,53u)*arch*(.035+.20*dust*dust*dust);
+            p.size = _ParticleSize * smoothstep(-.018,.055,age)
+                   * (.38 + .72*dust + .55*pow(dust,14)) * (.52+.48*smoothstep(0,.60,t));
+            _Particles[i] = p;
+            return;
+        }
+        float delay = _FlightDelay * (0.30 + 0.70 * p.seed);
+        float u = saturate((_TransitionTime - delay) / max(_FlightDuration, 1e-3));
+        // smootherstep : depart et arrivee sans a-coup.
+        float e = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
+
+        float3 delta = p.target - start;
+        float d = length(delta);
+        float3 dir = d > 1e-4 ? delta / d : float3(0, 1, 0);
+        float3 up = float3(0, 1, 0);
+        float3 side = normalize(cross(dir, up) + float3(1e-5, 0, 0));
+        float sweep = p.seed * 2.0 - 1.0;
+
+        // Bezier quadratique : point de controle au milieu, sureleve et decale
+        // lateralement. La courbe est distincte pour chaque graine.
+        float3 ctrl = lerp(start, p.target, 0.5)
+                    + up * (_ArcHeight * (0.45 + 0.55 * p.seed))
+                    + side * (_Swirl * sweep);
+        p.pos = lerp(lerp(start, ctrl, e), lerp(ctrl, p.target, e), e);
+
+        // Petit boucle supplementaire, nulle aux deux extremites (e=0 et e=1).
+        float s = sin(3.14159265 * e);
+        float3 loopAxis = normalize(cross(side, dir) + float3(1e-5, 0, 0));
+        p.pos += side * (sweep * _Swirl * 0.20 * s)
+               + loopAxis * (p.seed * _Swirl * 0.16 * sin(6.2831853 * e));
+        // NOTE : ne pas écraser p.vel ici — il contient le point de départ de la
+        // trajectoire pour les images suivantes (sinon saut immédiat sur la cible).
+    }
     else                          // liberation : vent + gravite + turbulence + trainee
     {
         float3 turb = FXRandDir(i, 41u + (uint)(_SimTime * 7.0)) * _Turbulence;
@@ -157,7 +287,9 @@ void CSSimulate(uint3 id : SV_DispatchThreadID)
         p.pos += p.vel * dt;
     }
 
-    if (_SimMode != 2u && _SimMode != 1u)
+    // Seul le mode 0 (liberation) integre la position ici ; les autres modes
+    // l'ont deja fait (ou l'ont posee analytiquement).
+    if (_SimMode == 0u)
         p.pos += p.vel * dt;
 
     _Particles[i] = p;

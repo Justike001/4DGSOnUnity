@@ -1,0 +1,17 @@
+Direct3D12 / Desktop, synthetic hands / 910x505
+PASS Poster visible, playback gated
+PASS Walk through doorway
+PASS UI ray hits card
+PASS Held selection cannot release
+PASS Moving video in hand
+PASS Follows palm
+PASS New pinch starts release
+PASS Particle count 22000
+PASS Actor active and particles cleared
+PASS Fist held pauses once, timeline frozen
+PASS Second fist resumes
+PASS Reset back to poster
+PASS Index touch plays card
+PASS Forward throw releases
+PASS Second reveal after throw
+Failures 0

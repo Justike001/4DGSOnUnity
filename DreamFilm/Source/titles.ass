@@ -1,0 +1,59 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+WrapStyle: 2
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Voice,Microsoft YaHei,56,&H00F4FAFF,&H00FFFFFF,&H7221160C,&H60170E07,0,0,0,0,100,100,2,0,1,1.5,1.5,2,50,50,79,1
+Style: Title,STZhongsong,151,&H00DCF3FF,&H00FFFFFF,&H00281912,&H00000000,0,0,0,0,100,100,22,0,1,0,0,5,0,0,0,1
+Style: End,STZhongsong,53,&H00F3F7FF,&H00FFFFFF,&H00281912,&H00000000,0,0,0,0,100,100,4,0,1,0,0,5,0,0,0,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.08,0:00:03.48,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}昨晚，我做了个梦。
+Dialogue: 1,0:00:01.08,0:00:03.48,Voice,,0,0,0,,{\blur0.65\fad(200,160)}昨晚，我做了个梦。
+Dialogue: 0,0:00:03.97,0:00:05.78,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}这是……哪儿？
+Dialogue: 1,0:00:03.97,0:00:05.78,Voice,,0,0,0,,{\blur0.65\fad(200,160)}这是……哪儿？
+Dialogue: 0,0:00:05.91,0:00:07.90,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}这架梯子……
+Dialogue: 1,0:00:05.91,0:00:07.90,Voice,,0,0,0,,{\blur0.65\fad(200,160)}这架梯子……
+Dialogue: 0,0:00:08.13,0:00:11.34,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}我记得，第二格踩上去会响。
+Dialogue: 1,0:00:08.13,0:00:11.34,Voice,,0,0,0,,{\blur0.65\fad(200,160)}我记得，第二格踩上去会响。
+Dialogue: 0,0:00:12.57,0:00:14.92,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}等等，那张海报……
+Dialogue: 1,0:00:12.57,0:00:14.92,Voice,,0,0,0,,{\blur0.65\fad(200,160)}等等，那张海报……
+Dialogue: 0,0:00:15.12,0:00:17.45,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}这是我大学的宿舍。
+Dialogue: 1,0:00:15.12,0:00:17.45,Voice,,0,0,0,,{\blur0.65\fad(200,160)}这是我大学的宿舍。
+Dialogue: 0,0:00:17.70,0:00:20.98,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}大一报到那天，行李才刚搬进来。
+Dialogue: 1,0:00:17.70,0:00:20.98,Voice,,0,0,0,,{\blur0.65\fad(200,160)}大一报到那天，行李才刚搬进来。
+Dialogue: 0,0:00:23.27,0:00:25.18,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}是你啊。
+Dialogue: 1,0:00:23.27,0:00:25.18,Voice,,0,0,0,,{\blur0.65\fad(200,160)}是你啊。
+Dialogue: 0,0:00:26.17,0:00:28.75,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}那时，我和室友才认识十分钟。
+Dialogue: 1,0:00:26.17,0:00:28.75,Voice,,0,0,0,,{\blur0.65\fad(200,160)}那时，我和室友才认识十分钟。
+Dialogue: 0,0:00:28.99,0:00:31.76,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}我一举起手机，他就跳了起来。
+Dialogue: 1,0:00:28.99,0:00:31.76,Voice,,0,0,0,,{\blur0.65\fad(200,160)}我一举起手机，他就跳了起来。
+Dialogue: 0,0:00:32.04,0:00:33.94,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}我只录了五秒。
+Dialogue: 1,0:00:32.04,0:00:33.94,Voice,,0,0,0,,{\blur0.65\fad(200,160)}我只录了五秒。
+Dialogue: 0,0:00:35.23,0:00:36.91,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}这……是什么？
+Dialogue: 1,0:00:35.23,0:00:36.91,Voice,,0,0,0,,{\blur0.65\fad(200,160)}这……是什么？
+Dialogue: 0,0:00:38.39,0:00:41.27,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}你怎么从视频里跑出来了？
+Dialogue: 1,0:00:38.39,0:00:41.27,Voice,,0,0,0,,{\blur0.65\fad(200,160)}你怎么从视频里跑出来了？
+Dialogue: 0,0:00:42.33,0:00:45.31,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}我试着往旁边走了一步。
+Dialogue: 1,0:00:42.33,0:00:45.31,Voice,,0,0,0,,{\blur0.65\fad(200,160)}我试着往旁边走了一步。
+Dialogue: 0,0:00:46.68,0:00:49.76,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}这一步，视频里没有。
+Dialogue: 1,0:00:46.68,0:00:49.76,Voice,,0,0,0,,{\blur0.65\fad(200,160)}这一步，视频里没有。
+Dialogue: 0,0:00:51.22,0:00:53.63,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}从你这边看过去……
+Dialogue: 1,0:00:51.22,0:00:53.63,Voice,,0,0,0,,{\blur0.65\fad(200,160)}从你这边看过去……
+Dialogue: 0,0:00:54.02,0:00:56.63,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}那天，我就站在那扇门前。
+Dialogue: 1,0:00:54.02,0:00:56.63,Voice,,0,0,0,,{\blur0.65\fad(200,160)}那天，我就站在那扇门前。
+Dialogue: 0,0:00:56.97,0:00:58.31,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}哎，等我一下。
+Dialogue: 1,0:00:56.97,0:00:58.31,Voice,,0,0,0,,{\blur0.65\fad(200,160)}哎，等我一下。
+Dialogue: 0,0:00:58.55,0:01:00.73,Voice,,0,0,0,,{\blur9\bord6\shad0\1a&HFF&\3c&H100B04&\3a&H57&\fad(200,160)}这次，我跟你一起跳。
+Dialogue: 1,0:00:58.55,0:01:00.73,Voice,,0,0,0,,{\blur0.65\fad(200,160)}这次，我跟你一起跳。
+Dialogue: 1,0:01:01.52,0:01:07.59,Title,,0,0,0,,{\move(971,466,971,445,0,5400)\fad(1180,840)\blur0.45}五秒以外
+Dialogue: 1,0:01:02.98,0:01:07.46,End,,0,0,0,,{\pos(961,664)\fad(800,730)}要是有一天能走进回忆，你最想站在谁身边？
+Dialogue: 1,0:01:01.80,0:01:07.31,End,,0,0,0,,{\p1\an7\pos(877,548)\fad(650,720)\1c&H9BCFFF&\blur0.9}m 3 0 l 6 3 3 6 0 3 3 0
+Dialogue: 1,0:01:01.93,0:01:07.31,End,,0,0,0,,{\p1\an7\pos(916,548)\fad(650,720)\1c&H9BCFFF&\blur0.9}m 4 0 l 8 4 4 8 0 4 4 0
+Dialogue: 1,0:01:02.06,0:01:07.31,End,,0,0,0,,{\p1\an7\pos(953,548)\fad(650,720)\1c&H9BCFFF&\blur0.9}m 7 0 l 14 7 7 14 0 7 7 0
+Dialogue: 1,0:01:02.19,0:01:07.31,End,,0,0,0,,{\p1\an7\pos(996,548)\fad(650,720)\1c&H9BCFFF&\blur0.9}m 4 0 l 8 4 4 8 0 4 4 0
+Dialogue: 1,0:01:02.32,0:01:07.31,End,,0,0,0,,{\p1\an7\pos(1037,548)\fad(650,720)\1c&H9BCFFF&\blur0.9}m 3 0 l 6 3 3 6 0 3 3 0

@@ -28,6 +28,7 @@ using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using GaussianSplatting4D.Runtime;
 
 namespace SplatFX
@@ -45,6 +46,11 @@ namespace SplatFX
             Extract = 1,
             /// <summary>E6 : reassemblage — retour vers la position d'origine.</summary>
             Reassemble = 2,
+            /// <summary>
+            /// Phase 4.3 : transition carte vidéo -> 4DGS. Les particules naissent sur la
+            /// carte (couleur + position) et convergent en courbe vers le snapshot 4DGS.
+            /// </summary>
+            CardConverge = 3,
         }
 
         public enum ColorMode { Original = 0, Tint = 1 }
@@ -122,6 +128,20 @@ namespace SplatFX
         public Transform hand;
         [Range(0.05f, 5f)] public float handRadius = 0.8f;
 
+        [Header("Card -> 4DGS (Phase 4.3)")]
+        [Tooltip("Durée du vol d'une particule, de la carte jusqu'à sa cible 4DGS (s).")]
+        [Min(0.05f)] public float flightDuration = 1.25f;
+        [Tooltip("Décalage de départ maximal entre particules (s).")]
+        [Range(0f, 2f)] public float flightDelay = 0.35f;
+        [Tooltip("Hauteur de l'arc parcouru au milieu du vol (m).")]
+        [Range(0f, 3f)] public float arcHeight = 0.45f;
+        [Tooltip("Étalement latéral des trajectoires (m).")]
+        [Range(0f, 3f)] public float swirl = 0.35f;
+        [Tooltip("Dispersion initiale autour de la surface de la carte (m).")]
+        [Range(0f, 0.2f)] public float cardScatter = 0.02f;
+        [Tooltip("Temps écoulé depuis le spawn des particules de la transition (s, écrit par le bridge).")]
+        public float transitionTime;
+
         // ---------------------------------------------------------------- etat
 
         [StructLayout(LayoutKind.Sequential)]
@@ -133,26 +153,52 @@ namespace SplatFX
             public Vector3 rgb; public float seed;
         }
 
+        /// <summary>Échantillon de la carte : position monde + couleur. Rempli par le code appelant.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct CardSample
+        {
+            public Vector3 position;
+            public Color color;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct CardSampleGpu
+        {
+            public Vector4 pos;
+            public Vector4 rgb;
+        }
+
         bool _hasSnapshot;
         float _emitAccum;
         uint _spawnSeed = 12345u;
 
         const int kSnapshotStride = 32;   // float3 pos, float alpha, float3 rgb, uint id
         const int kParticleStride = 64;   // 4 x float4
+        const int kCardSampleStride = 32; // 2 x float4
 
         GraphicsBuffer _snapshot;
         GraphicsBuffer _snapshotCounters;
         GraphicsBuffer _sampleCounter;
         GraphicsBuffer _particles;
+        GraphicsBuffer _cardSamples;
         ComputeShader _snapshotCs;
         ComputeShader _simCs;
         Material _mat;
 
         int _kResetSnap = -1, _kCountAlive = -1, _kSample = -1;
-        int _kSpawn = -1, _kSimulate = -1, _kKillAll = -1;
+        int _kSpawn = -1, _kSpawnFromCard = -1, _kSimulate = -1, _kKillAll = -1;
 
         bool _subscribed;
         bool _emitPending;          // snapshot arme (comptage au prochain rendu)
+        bool _cardSpawnPending;     // l'emission armee est une transition carte -> 4DGS
+        int _pendingCardSamples;
+        Texture _frozenFrame;
+        Matrix4x4 _faceToWorld;
+        Vector4 _frameCrop;
+        public Shader particleShader;
+        Vector3 _pendingCardCenter;
+        Vector3 _pendingCardNormal = Vector3.back;
+        float _pendingCardScatter = 0.02f;
         GraphicsBuffer _lastViewData, _lastPosDisplaced;
         int _lastSplatCount;
         Matrix4x4 _lastO2W, _pendingCountO2W;
@@ -164,9 +210,18 @@ namespace SplatFX
         /// <summary>Temps propre de la simulation de particules (independant de la timeline 4D).</summary>
         public float SimTime => _simTime;
         public bool HasSnapshot => _hasSnapshot;
+        /// <summary>Vrai entre le spawn réussi d'une transition carte et son Clear().</summary>
+        public bool TransitionActive { get; private set; }
+        /// <summary>Diagnostic : dernier nombre de gaussiennes vivantes lu dans le snapshot.</summary>
+        public int LastSnapshotAlive { get; private set; }
+        /// <summary>Diagnostic : dernier nombre de particules réellement créées par la transition carte.</summary>
+        public int LastCardSpawnCount { get; private set; }
+        /// <summary>Diagnostic : vrai si la dernière transition carte a réussi à spawner.</summary>
+        public bool LastCardSpawnSucceeded { get; private set; }
 
         static readonly int kSnapshot = Shader.PropertyToID("_Snapshot");
         static readonly int kSnapshotCounters = Shader.PropertyToID("_SnapshotCounters");
+        static readonly int kCardSamples = Shader.PropertyToID("_CardSamples");
         static readonly int kParticles = Shader.PropertyToID("_Particles");
         static readonly int kSplatViewData = Shader.PropertyToID("_SplatViewData");
         static readonly int kSplatPosDisplaced = Shader.PropertyToID("_SplatPosDisplaced");
@@ -202,6 +257,14 @@ namespace SplatFX
         static readonly int kDebugColor = Shader.PropertyToID("_DebugColor");
         static readonly int kOpacity = Shader.PropertyToID("_Opacity");
         static readonly int kSpawnSeed = Shader.PropertyToID("_SpawnSeed");
+        static readonly int kCardCenter = Shader.PropertyToID("_CardCenter");
+        static readonly int kCardNormal = Shader.PropertyToID("_CardNormal");
+        static readonly int kCardScatter = Shader.PropertyToID("_CardScatter");
+        static readonly int kTransitionTime = Shader.PropertyToID("_TransitionTime");
+        static readonly int kFlightDuration = Shader.PropertyToID("_FlightDuration");
+        static readonly int kFlightDelay = Shader.PropertyToID("_FlightDelay");
+        static readonly int kArcHeight = Shader.PropertyToID("_ArcHeight");
+        static readonly int kSwirl = Shader.PropertyToID("_Swirl");
 
         float _simTime;
 
@@ -218,6 +281,7 @@ namespace SplatFX
             _kCountAlive = FindK(_snapshotCs, "CSCountAlive");
             _kSample = FindK(_snapshotCs, "CSSampleSnapshot");
             _kSpawn = FindK(_simCs, "CSSpawnFromSnapshot");
+            _kSpawnFromCard = FindK(_simCs, "CSSpawnFromCard");
             _kSimulate = FindK(_simCs, "CSKillAll") >= 0 ? FindK(_simCs, "CSSimulate") : -1;
             _kKillAll = FindK(_simCs, "CSKillAll");
 
@@ -244,7 +308,32 @@ namespace SplatFX
 
         void OnDestroy() => ReleaseBuffers();
 
-        void OnBeginCamera(ScriptableRenderContext ctx, Camera cam) => _activeCamera = cam;
+        void OnBeginCamera(ScriptableRenderContext ctx, Camera cam)
+        {
+            // Phase 4.3: a URP camera stack fires beginCameraRendering for the overlay UI
+            // camera too. RenderPrimitives batches submitted to that overlay camera are not
+            // visible in the base camera, so only base (non-overlay) cameras become the
+            // particle render target. Camera.main remains the fallback in DrawParticles().
+            if (cam == null) return;
+            var camData = cam.GetUniversalAdditionalCameraData();
+            if (camData != null && camData.renderType == CameraRenderType.Overlay) return;
+            _activeCamera = cam;
+        }
+
+        static Camera ResolveBaseCamera(Camera candidate)
+        {
+            if (candidate != null)
+            {
+                var d = candidate.GetUniversalAdditionalCameraData();
+                if (d == null || d.renderType != CameraRenderType.Overlay) return candidate;
+            }
+            if (Camera.main != null)
+            {
+                var d = Camera.main.GetUniversalAdditionalCameraData();
+                if (d == null || d.renderType != CameraRenderType.Overlay) return Camera.main;
+            }
+            return null;
+        }
 
         static int FindK(ComputeShader cs, string n) =>
             cs != null && cs.HasKernel(n) ? cs.FindKernel(n) : -1;
@@ -268,9 +357,15 @@ namespace SplatFX
                 { name = "SplatFXSampleCounter" };
             _particles = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cap, kParticleStride)
                 { name = "SplatFXParticles" };
+            _cardSamples = new GraphicsBuffer(GraphicsBuffer.Target.Structured, cap, kCardSampleStride)
+                { name = "SplatFXCardSamples" };
             if (_mat != null) _mat.SetBuffer(kParticles, _particles);
             ActiveParticleCount = 0;
             _hasSnapshot = false;
+            TransitionActive = false;
+            transitionTime = 0f;
+            _cardSpawnPending = false;
+            _pendingCardSamples = 0;
             _ringCursor = 0;
         }
 
@@ -280,12 +375,13 @@ namespace SplatFX
             _snapshotCounters?.Dispose(); _snapshotCounters = null;
             _sampleCounter?.Dispose(); _sampleCounter = null;
             _particles?.Dispose(); _particles = null;
+            _cardSamples?.Dispose(); _cardSamples = null;
         }
 
         void EnsureMaterial()
         {
             if (_mat != null) return;
-            var sh = Shader.Find("SplatFX/ParticleDraw");
+            var sh = particleShader != null ? particleShader : Shader.Find("SplatFX/ParticleDraw");
             if (sh == null) { Debug.LogWarning("SplatFX: shader SplatFX/ParticleDraw introuvable"); return; }
             _mat = new Material(sh) { name = "SplatFXParticleMat", hideFlags = HideFlags.HideAndDontSave };
             _mat.SetBuffer(kParticles, _particles);
@@ -304,6 +400,7 @@ namespace SplatFX
             if (_kCountAlive < 0) _kCountAlive = FindK(_snapshotCs, "CSCountAlive");
             if (_kSample < 0) _kSample = FindK(_snapshotCs, "CSSampleSnapshot");
             if (_kSpawn < 0) _kSpawn = FindK(_simCs, "CSSpawnFromSnapshot");
+            if (_kSpawnFromCard < 0) _kSpawnFromCard = FindK(_simCs, "CSSpawnFromCard");
             if (_kSimulate < 0) _kSimulate = FindK(_simCs, "CSSimulate");
             if (_kKillAll < 0) _kKillAll = FindK(_simCs, "CSKillAll");
         }
@@ -326,9 +423,104 @@ namespace SplatFX
         /// <summary>E6 : renvoie les particules vers leur position d'origine.</summary>
         public void Reassemble() => simMode = SimMode.Reassemble;
 
+        /// <summary>
+        /// Phase 4.3 : démarre une transition carte -> 4DGS. Le snapshot 4DGS est armé pour
+        /// le prochain rendu ; dès qu'il est compté/échantillonné, les particules sont créées
+        /// sur la carte avec les couleurs fournies, puis convergent vers les positions 4DGS.
+        /// </summary>
+        /// <param name="samples">Échantillons monde de la carte (position + couleur).</param>
+        /// <param name="cardCenter">Centre monde de la carte (diagnostic / extensions futures).</param>
+        /// <param name="cardNormal">Normale de la face visible de la carte (vers le lecteur).</param>
+        /// <param name="count">Nombre de particules voulu. &lt;= 0 : utilise particleCount.</param>
+        public bool BeginCardTransition(CardSample[] samples, Vector3 cardCenter, Vector3 cardNormal, int count = -1)
+        {
+            EnsureKernels();
+            EnsureBuffers();
+            EnsureMaterial();
+            if (_particles == null || _cardSamples == null || _simCs == null || _kSpawnFromCard < 0)
+            {
+                Debug.LogError("[SplatFX] BeginCardTransition: buffers ou kernel CSSpawnFromCard indisponibles.");
+                return false;
+            }
+            if (samples == null || samples.Length == 0)
+            {
+                Debug.LogError("[SplatFX] BeginCardTransition: aucun échantillon de carte.");
+                return false;
+            }
+
+            Clear(); // annule toute transition/emission en cours, vide les particules
+
+            int cap = _particles.count;
+            int want = Mathf.Clamp(count > 0 ? count : particleCount, 1, cap);
+            want = Mathf.Min(want, samples.Length);
+            var gpu = new CardSampleGpu[want];
+            for (int i = 0; i < want; i++)
+            {
+                Color c = samples[i].color;
+                gpu[i] = new CardSampleGpu
+                {
+                    pos = new Vector4(samples[i].position.x, samples[i].position.y, samples[i].position.z, 1f),
+                    rgb = new Vector4(c.r, c.g, c.b, 1f),
+                };
+            }
+            _cardSamples.SetData(gpu, 0, 0, want);
+
+            return QueueCard(want, cardCenter, cardNormal);
+        }
+
+        // Sample the frozen video on the GPU. No full-frame ReadPixels on headset.
+        public bool BeginVideoTransition(SplatFXVideoCard card)
+        {
+            EnsureKernels();
+            EnsureBuffers();
+            EnsureMaterial();
+            if (_particles == null || _simCs == null || _kSpawnFromCard < 0 || _mat == null) return false;
+            Clear();
+            _frozenFrame = card.ShowingVideo ? card.videoImage.texture : card.posterImage.texture;
+            if (_frozenFrame == null) return false;
+            Rect crop = card.ShowingVideo ? card.sourceUvRect : new Rect(0, 0, 1, 1);
+            _frameCrop = new Vector4(crop.x, crop.y, crop.width, crop.height);
+            RectTransform face = card.faceRect;
+            _faceToWorld = face.localToWorldMatrix * Matrix4x4.TRS(face.rect.min, Quaternion.identity,
+                new Vector3(face.rect.width, face.rect.height, 1));
+            return QueueCard(Mathf.Min(particleCount, _particles.count), face.position, -face.forward);
+        }
+
+        bool QueueCard(int want, Vector3 cardCenter, Vector3 cardNormal)
+        {
+            _pendingCardSamples = want;
+            _pendingCardCenter = cardCenter;
+            _pendingCardNormal = cardNormal.sqrMagnitude > 1e-8f ? cardNormal.normalized : Vector3.back;
+            _pendingCardScatter = Mathf.Max(0f, cardScatter);
+            simMode = SimMode.CardConverge;
+            emissionMode = EmissionMode.Burst;
+            particlesPaused = false;
+            transitionTime = 0f;
+            TransitionActive = false;
+            LastSnapshotAlive = 0;
+            LastCardSpawnCount = 0;
+            LastCardSpawnSucceeded = false;
+            _hasSnapshot = false;
+            _emitPending = true;
+            _snapshotDispatched = false;
+            _cardSpawnPending = true;
+            return true;
+        }
+
         /// <summary>Vide toutes les particules.</summary>
         public void Clear()
         {
+            _frozenFrame = null;
+            TransitionActive = false;
+            transitionTime = 0f;
+            _cardSpawnPending = false;
+            _snapshotDispatched = false;
+            _pendingCardSamples = 0;
+            _emitPending = false;
+            ActiveParticleCount = 0;
+            _hasSnapshot = false;
+            _emitAccum = 0f;
+
             if (_simCs == null || _kKillAll < 0 || _particles == null) return;
             // _Particles doit etre lie AVANT le dispatch, sinon Unity log
             // "Property (_Particles) at kernel index (2) is not set" et le kernel
@@ -336,9 +528,6 @@ namespace SplatFX
             _simCs.SetBuffer(_kKillAll, kParticles, _particles);
             _simCs.SetInt(kParticleCapacity, _particles.count);
             _simCs.Dispatch(_kKillAll, (_particles.count + 63) / 64, 1, 1);
-            ActiveParticleCount = 0;
-            _hasSnapshot = false;
-            _emitAccum = 0f;
         }
 
         // ---------------------------------------------------------------- hook
@@ -412,13 +601,21 @@ namespace SplatFX
             if (_snapshotDispatched)
             {
                 _snapshotDispatched = false;
-                SpawnFromSnapshot();
-                _hasSnapshot = true;
+                if (_cardSpawnPending)
+                {
+                    _cardSpawnPending = false;
+                    SpawnCardFromSnapshot();
+                }
+                else
+                {
+                    SpawnFromSnapshot();
+                    _hasSnapshot = true;
+                }
             }
 
             // Emission continue : on reutilise le snapshot deja capture (aucun
             // readback, aucune re-capture) et on recycle les slots par ring buffer.
-            if (emissionMode == EmissionMode.Continuous && _hasSnapshot && emissionRate > 0f)
+            if (emissionMode == EmissionMode.Continuous && _hasSnapshot && emissionRate > 0f && simMode != SimMode.CardConverge)
             {
                 _emitAccum += emissionRate * dt;
                 int n = Mathf.FloorToInt(_emitAccum);
@@ -428,6 +625,10 @@ namespace SplatFX
                     DoSpawn(Mathf.Min(n, 500));
                 }
             }
+
+            // Horloge propre de la transition carte -> 4DGS (avance après le spawn).
+            if (TransitionActive && simMode == SimMode.CardConverge && !particlesPaused)
+                transitionTime += dt;
 
             if (!particlesPaused) Simulate(dt);
             DrawParticles();
@@ -546,6 +747,106 @@ namespace SplatFX
             if (n <= 0) return;
             DoSpawn(n);
         }
+
+        /// <summary>
+        /// Phase 4.3 : échantillonne le snapshot 4DGS (cibles) puis crée les particules
+        /// à partir des échantillons de la carte. Aucun autre readback que les deux
+        /// petits compteurs déjà utilisés par Emit().
+        /// </summary>
+        void SpawnCardFromSnapshot()
+        {
+            EnsureKernels();
+            LastCardSpawnSucceeded = false;
+            LastCardSpawnCount = 0;
+            if (_simCs == null || _kSpawnFromCard < 0 || _particles == null || _snapshot == null || _cardSamples == null) return;
+            if (_snapshotCs == null || _kSample < 0) return;
+            if (_lastViewData == null || _lastPosDisplaced == null) return;
+            if (_pendingCardSamples <= 0) return;
+
+            int cap = _particles.count;
+            int want = Mathf.Clamp(particleCount, 1, cap);
+            want = Mathf.Min(want, _pendingCardSamples);
+            if (want <= 0) return;
+
+            var cc = new uint[2];
+            _snapshotCounters.GetData(cc);
+            int alive = (int)cc[0];
+            LastSnapshotAlive = alive;
+            if (alive <= 0)
+            {
+                Debug.LogWarning("[SplatFX] Card transition: 0 gaussienne vivante dans le snapshot 4DGS — abandon.");
+                _pendingCardSamples = 0;
+                return;
+            }
+
+            float ratio = Mathf.Clamp01(want * 1.15f / alive);
+            _sampleCounter.SetData(new uint[] { 0u });
+
+            int count = Mathf.Min(_lastSplatCount, Mathf.Min(_lastViewData.count, _lastPosDisplaced.count));
+            int groups = (count + 63) / 64;
+            _snapshotCs.SetBuffer(_kSample, kSplatViewData, _lastViewData);
+            _snapshotCs.SetBuffer(_kSample, kSplatPosDisplaced, _lastPosDisplaced);
+            _snapshotCs.SetBuffer(_kSample, kSnapshot, _snapshot);
+            _snapshotCs.SetBuffer(_kSample, kSnapshotCounters, _snapshotCounters);
+            _snapshotCs.SetBuffer(_kSample, kSampleCounter, _sampleCounter);
+            _snapshotCs.SetMatrix(kFXObjectToWorld, _lastO2W);
+            _snapshotCs.SetInt(kFXSplatCount, count);
+            _snapshotCs.SetInt(kSnapshotCapacity, cap);
+            _snapshotCs.SetFloat(kSampleRatio, ratio);
+            _snapshotCs.Dispatch(_kSample, groups, 1, 1);
+
+            var taken = new uint[1];
+            _sampleCounter.GetData(taken);
+            int n = Mathf.Min((int)taken[0], want);
+            if (n <= 0)
+            {
+                Debug.LogWarning("[SplatFX] Card transition: aucun échantillon 4DGS accepté — abandon.");
+                _pendingCardSamples = 0;
+                return;
+            }
+            DoSpawnFromCard(n);
+        }
+
+        void DoSpawnFromCard(int n)
+        {
+            if (_simCs == null || _kSpawnFromCard < 0 || _particles == null || _snapshot == null || _cardSamples == null) return;
+            int cap = _particles.count;
+            n = Mathf.Clamp(n, 0, Mathf.Min(cap, Mathf.Min(_pendingCardSamples, _cardSamples.count)));
+            if (n <= 0) return;
+
+            _spawnSeed = _spawnSeed * 1664525u + 1013904223u;
+
+            _simCs.SetBuffer(_kSpawnFromCard, kSnapshot, _snapshot);
+            _simCs.SetBuffer(_kSpawnFromCard, kSnapshotCounters, _snapshotCounters);
+            _simCs.SetBuffer(_kSpawnFromCard, kParticles, _particles);
+            _simCs.SetBuffer(_kSpawnFromCard, kCardSamples, _cardSamples);
+            _simCs.SetTexture(_kSpawnFromCard, "_Frame", _frozenFrame != null ? _frozenFrame : Texture2D.whiteTexture);
+            _simCs.SetVector("_Crop", _frameCrop);
+            _simCs.SetMatrix("_Face", _faceToWorld);
+            _simCs.SetInt("_Stream", _frozenFrame != null ? 1 : 0);
+            _simCs.SetInt(kParticleCapacity, cap);
+            _simCs.SetInt(kSpawnCount, n);
+            _simCs.SetInt(kSpawnCursor, 0);
+            _simCs.SetInt(kSpawnSeed, (int)_spawnSeed);
+            _simCs.SetFloat(kLifetime, Mathf.Max(0.05f, lifetime));
+            _simCs.SetFloat(kParticleSize, Mathf.Max(0.001f, particleSize));
+            _simCs.SetInt(kColorMode, colorMode == ColorMode.Tint ? 1 : 0);
+            _simCs.SetVector(kTint, new Vector4(tint.r, tint.g, tint.b, tint.a));
+            _simCs.SetVector(kCardCenter, _pendingCardCenter);
+            _simCs.SetVector(kCardNormal, _pendingCardNormal);
+            _simCs.SetFloat(kCardScatter, _pendingCardScatter);
+            _simCs.Dispatch(_kSpawnFromCard, (n + 63) / 64, 1, 1);
+
+            _ringCursor = n % cap;
+            ActiveParticleCount = n;
+            LastCardSpawnCount = n;
+            LastCardSpawnSucceeded = true;
+            _hasSnapshot = true;
+            _pendingCardSamples = 0;
+            TransitionActive = true;
+            transitionTime = 0f;
+        }
+
         void Simulate(float dt)
         {
             if (_simCs == null || _kSimulate < 0 || _particles == null) return;
@@ -566,13 +867,22 @@ namespace SplatFX
             _simCs.SetVector(kHandPos, new Vector4(hp.x, hp.y, hp.z, 0f));
             _simCs.SetFloat(kHandRadius, Mathf.Max(0.05f, handRadius));
             _simCs.SetFloat(kReassembleRate, reassembleRate);
+            _simCs.SetInt("_Stream", _frozenFrame != null ? 1 : 0);
+            _simCs.SetFloat(kParticleSize, particleSize);
+            _simCs.SetVector(kCardCenter, _pendingCardCenter);
+            _simCs.SetVector("_Arrival", transform.position + Vector3.up*1.22f);
+            _simCs.SetFloat(kTransitionTime, transitionTime);
+            _simCs.SetFloat(kFlightDuration, Mathf.Max(0.05f, flightDuration));
+            _simCs.SetFloat(kFlightDelay, Mathf.Max(0f, flightDelay));
+            _simCs.SetFloat(kArcHeight, Mathf.Max(0f, arcHeight));
+            _simCs.SetFloat(kSwirl, Mathf.Max(0f, swirl));
             _simCs.Dispatch(_kSimulate, (cap + 63) / 64, 1, 1);
         }
 
         void DrawParticles()
         {
             if (_mat == null || _particles == null || ActiveParticleCount <= 0) return;
-            var cam = _activeCamera != null ? _activeCamera : Camera.main;
+            var cam = ResolveBaseCamera(_frozenFrame != null ? Camera.main : _activeCamera);
             if (cam == null) return;
 
             // Meme echelle de projection que le paquet : focal = largeur * P00 / 2
@@ -580,6 +890,7 @@ namespace SplatFX
             float pixelScale = cam.pixelWidth * p00 * 0.5f;
 
             _mat.SetBuffer(kParticles, _particles);
+            _mat.SetFloat("_Stream", _frozenFrame != null ? 1 : 0);
             _mat.SetFloat(kPixelScale, pixelScale);
             _mat.SetVector(kTargetSize, new Vector4(cam.pixelWidth, cam.pixelHeight, 0f, 0f));
             _mat.SetFloat(kAlphaGain, alphaGain);

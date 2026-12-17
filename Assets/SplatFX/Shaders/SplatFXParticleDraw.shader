@@ -42,6 +42,7 @@ Shader "SplatFX/ParticleDraw"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 4.5
+            #pragma multi_compile_instancing
 
             #include "UnityCG.cginc"
 
@@ -59,6 +60,7 @@ Shader "SplatFX/ParticleDraw"
 
             StructuredBuffer<Particle> _Particles;
 
+            float _Stream;
             float _AlphaGain;
             float _Opacity;
             float _Softness;
@@ -74,15 +76,25 @@ Shader "SplatFX/ParticleDraw"
                 float4 vertex : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float4 color : COLOR;
+                UNITY_VERTEX_OUTPUT_STEREO
             };
 
-            v2f vert (uint vtxID : SV_VertexID, uint instID : SV_InstanceID)
+            struct Attributes { uint vertexID : SV_VertexID; uint instanceID : SV_InstanceID; };
+            v2f vert (Attributes input)
             {
                 v2f o = (v2f)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                uint vtxID = input.vertexID;
+                #if defined(UNITY_STEREO_INSTANCING_ENABLED)
+                    uint instID = unity_InstanceID;
+                #else
+                    uint instID = input.instanceID;
+                #endif
                 Particle p = _Particles[instID];
 
                 // Morte : degenerer en NaN pour que le rasterizer la jette.
-                if (p.life <= 0.0)
+                if (p.life <= 0.0 || p.size <= 0.0)
                 {
                     o.vertex = asfloat(0x7fc00000);
                     o.color = 0;
@@ -114,6 +126,9 @@ Shader "SplatFX/ParticleDraw"
                 float pixPerMeter = _PixelScale / max(clip.w, 1e-4);
                 float pixRadius = max(p.size * pixPerMeter, 1.0);
                 float2 ndc = quad * (pixRadius * 2.0) / max(_TargetSize.xy, float2(1, 1));
+                if (_Stream > .5)
+                    ndc = quad * max(p.size*float2(UNITY_MATRIX_P._m00,abs(UNITY_MATRIX_P._m11))/clip.w,
+                                     2.0/max(_TargetSize.xy,1.0));
                 clip.xy += ndc * clip.w;
                 o.vertex = clip;
 
@@ -124,6 +139,13 @@ Shader "SplatFX/ParticleDraw"
                 float3 rgb = p.rgb;
                 if (_UseTint != 0u) rgb = _ColorTint.rgb;
 
+                if (_Stream > .5)
+                {
+                    float glint = frac(p.seed*71.37);
+                    float3 light = lerp(float3(.39,.88,1),float3(1,.61,.25),step(.52,glint));
+                    rgb = lerp(rgb, light, .28 + .62*glint) * (1.35 + .68*glint);
+                    fade = .34 + .56*glint;
+                }
                 o.color = float4(rgb, fade * _AlphaGain * _Opacity);
                 return o;
             }
@@ -137,6 +159,7 @@ Shader "SplatFX/ParticleDraw"
                 float3 rgb = i.color.rgb;
                 if (_RenderMode == 0u) rgb = _DebugColor.rgb;
 
+                if (_Stream > .5) return float4(rgb*a, a*.85);
                 if (_RenderMode == 2u)
                     return float4(rgb * a, 0.0);        // additif pur : pas de contribution alpha
                 return float4(rgb * a, a);              // alpha pre-multiplie

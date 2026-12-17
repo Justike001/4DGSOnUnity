@@ -1,0 +1,10 @@
+scene=Assets/SplatFX/Phase43/Scenes/ITHACA_MemoryCardLab.unity
+sequence=True card=True bridge=True actor=True rig=True mainCam=True uiCam=True eventSystem=True
+refs: card=True particles=True actor=True renderer=True
+phase=Idle captureTime=0.5 totalDuration=2.05s particleCount=20000
+card: clip=4dgs_test_qyh rt=1280x720 poster=True layer=14
+bridge: target=True count=20000 simMode=CardConverge particles=0
+actor: asset=converted_world_endpoint.ftgs time=0.5 opacity=0 playing=False pos=(0.58, 0.39, 3.55) rot=(0, 180, 0)
+mainCam: gpu=Direct3D12 stack=1 clear=SolidColor pos=(0.00, 1.36, 0.00)
+nearFarInteractors=2 uiInteraction=2
+card screen pos=(211.34, 232.43, 1.45) visible=True
