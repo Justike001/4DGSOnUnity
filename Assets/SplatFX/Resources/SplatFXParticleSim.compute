@@ -18,6 +18,14 @@ SamplerState sampler_Frame;
 float4x4 _Face;
 float4 _Crop;
 int _Stream;
+int _ExtractMode;
+float _FrameDesat;
+float3 _GatherPoint;
+float _GatherRadius;
+float _ExtractStagger;
+float _ExtractMove;
+float _FlyStart;
+float _FlyMove;
 
 struct SnapEntry
 {
@@ -187,7 +195,15 @@ void CSSpawnFromCard(uint3 id : SV_DispatchThreadID)
         float2 xy = abs((uv - .5) * float2(1,1.778)) - float2(.424,.813);
         if (length(max(xy,0)) > .076) uv = .5 + (uv-.5)*.92;
         p.vel = p.pos = mul(_Face, float4(uv,0,1)).xyz;
-        p.rgb = _Frame.SampleLevel(sampler_Frame, _Crop.xy+uv*_Crop.zw, 0).rgb;
+        float3 src = _Frame.SampleLevel(sampler_Frame, _Crop.xy+uv*_Crop.zw, 0).rgb;
+        if (_FrameDesat > 0.001)
+        {
+            // Album release: neutral grey-white light close to the actor's palette.
+            float l = saturate(dot(src, float3(.2126,.7152,.0722))*1.15 + .08);
+            float3 neutral = float3(l*.94, l*.98, l*1.04);
+            src = lerp(src, neutral, _FrameDesat);
+        }
+        p.rgb = src;
         // This mode uses lifeMax as launch order. Lifetime is controlled by the sequence.
         p.lifeMax = launchOrder(uv);
         p.size = 0;
@@ -231,6 +247,67 @@ void CSSimulate(uint3 id : SV_DispatchThreadID)
         float3 start = p.vel;    // point de depart stocke par CSSpawnFromCard
         if (_Stream)
         {
+            if (_ExtractMode != 0)
+            {
+                // Pull coloured light out of the intact album video surface, gather
+                // it into a loose sphere in front of the viewer, then launch that
+                // sphere forward and let it resolve into the 4DGS snapshot targets.
+                uint ix = i;
+                float3 start = p.vel;
+                float3 G = _GatherPoint;
+                float3 h = FXHash31(ix*747796405u + _SpawnSeed + 17u) * (1.0 / 4294967295.0);
+                // Evenly spread a thick spherical shell so the gathered cluster
+                // reads as one hovering orb instead of a random blob.
+                float fi = (ix + .5) / max(1.0, (float)_SpawnCount);
+                float fy = 1.0 - 2.0*fi;
+                float fr = sqrt(max(0.0, 1.0 - fy*fy));
+                float theta = ix*2.39996323;
+                float3 ballDir = float3(cos(theta)*fr, fy, sin(theta)*fr);
+                float shell = .62 + .38*FXHash01(ix*2246822519u + _SpawnSeed + 7u);
+                float3 ball = ballDir*(_GatherRadius*shell);
+                float delay = _ExtractStagger*p.lifeMax;
+                float age = _TransitionTime;
+                float ex = saturate((age - delay) / max(.05, _ExtractMove));
+                float ease = ex*ex*(3.0 - 2.0*ex);
+                float3 lift = normalize(_CardNormal*.95 + float3(0,.26,0) + (h - .5)*.7);
+                float3 ctrl = start + lift*(.10 + .22*h.z + .10*ease);
+                float3 gather = G + ball;
+                float3 q0 = lerp(start, ctrl, ease);
+                float3 q1 = lerp(ctrl, gather, ease);
+                float3 ppos = lerp(q0, q1, ease);
+                float orbit = age*1.55;
+                float cs = cos(orbit), sn = sin(orbit);
+                float3 oball = float3(ball.x*cs - ball.z*sn, ball.y, ball.x*sn + ball.z*cs);
+                float contract = 1.0 - .14*saturate((age - delay - _ExtractMove) / max(.12, _FlyStart - _ExtractStagger - _ExtractMove));
+                oball *= contract;
+                ppos = lerp(ppos, G + oball, saturate((ex - .68)/.32));
+                float fu = saturate((age - _FlyStart) / (max(.05, _FlyMove)*(.88 + .12*p.seed)));
+                if (fu > 0)
+                {
+                    float fe = fu*fu*fu*(fu*(fu*6.0 - 15.0) + 10.0);
+                    float arch = 4.0*fu*(1.0 - fu);
+                    float3 tcenter = _Arrival;
+                    float3 center = lerp(G, tcenter, fe) + float3(0,_ArcHeight*.62,0)*arch;
+                    float3 targetOff = p.target - tcenter;
+                    // Hold the orb together while it moves forward; bloom into the
+                    // actor silhouette near the end of the flight.
+                    float blend = smoothstep(.45,.98,fu);
+                    float3 axis = normalize(tcenter - G + float3(1e-5,0,0));
+                    float3 side = normalize(cross(axis,float3(0,1,0)) + float3(1e-5,0,0));
+                    float phi = fu*4.4 + (p.seed - .5)*2.8;
+                    float3 swirlDir = side*cos(phi) + float3(0,.72,0)*sin(phi);
+                    float spread = _Swirl*(.35 + .55*p.seed);
+                    ppos = center + lerp(oball, targetOff, blend)
+                         + arch*(float3(0,_ArcHeight*.28,0) + swirlDir*spread*(1.0 - blend*.72));
+                }
+                float vis = smoothstep(0.0,.075,age - delay);
+                float dust = FXHash01(ix*157u + 13u);
+                float env = vis*(.34 + .72*dust + .55*pow(dust,12.0))*(.78 + .22*smoothstep(0.0,.4,ex));
+                p.size = _ParticleSize*env*.34;
+                p.pos = ppos;
+                _Particles[i] = p;
+                return;
+            }
             float age = _TransitionTime - _FlightDelay*p.lifeMax;
             float t = saturate(age / (_FlightDuration * (.78 + .22*p.seed)));
             float ease = t*t*(3-2*t);

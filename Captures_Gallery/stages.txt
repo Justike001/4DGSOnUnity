@@ -1,0 +1,27 @@
+main Watch id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+pause Watch id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+paused=True
+filmstrip Watch id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+switch Watch id=1 ready=True outside=0 center=0 dist=-2.04 album=False target=True seq=Idle parts=0 extract=False paused=False
+portrait Watch id=1 ready=True outside=0 center=255 dist=-2.04 album=False target=True seq=Idle parts=0 extract=False paused=False
+grid Watch id=1 ready=True outside=0 center=208 dist=-2.04 album=False target=True seq=Idle parts=0 extract=False paused=False
+sunset Watch id=2 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+tall Watch id=6 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+rise Collect id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+split Collect id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+door Release id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+side Release id=0 ready=True outside=0 center=255 dist=-2.04 album=False target=False seq=Idle parts=0 extract=False paused=False
+inside LookAround id=0 ready=True outside=255 center=255 dist=0.41 album=False target=False seq=Idle parts=0 extract=False paused=False
+room Room id=0 ready=True outside=255 center=255 dist=0.41 album=False target=False seq=Idle parts=0 extract=False paused=False
+roomRise Browse id=0 ready=True outside=255 center=255 dist=0.41 album=True target=False seq=Idle parts=0 extract=False paused=False
+roomAlbum Browse id=0 ready=True outside=255 center=255 dist=0.41 album=True target=False seq=Idle parts=0 extract=False paused=False
+roomTarget Browse id=1 ready=True outside=255 center=255 dist=0.41 album=True target=True seq=Idle parts=0 extract=False paused=False
+roomExtract Transforming id=1 ready=True outside=255 center=255 dist=0.41 album=False target=True seq=CardDissolving parts=22000 extract=True paused=False
+roomGather Transforming id=1 ready=True outside=255 center=255 dist=0.41 album=False target=True seq=Converging parts=22000 extract=True paused=False
+roomFly Transforming id=1 ready=True outside=255 center=255 dist=0.41 album=False target=True seq=Converging parts=22000 extract=True paused=False
+roomReveal Transforming id=1 ready=True outside=255 center=255 dist=0.41 album=False target=True seq=Revealing parts=22000 extract=True paused=False
+roomActor Browse id=1 ready=True outside=255 center=255 dist=0.41 album=True target=True seq=Revealed parts=0 extract=True paused=False
+roomPaused Browse id=1 ready=True outside=255 center=255 dist=0.41 album=True target=True seq=Revealed parts=0 extract=True paused=True
+roomClosed Revealed id=1 ready=True outside=255 center=255 dist=0.41 album=False target=True seq=Revealed parts=0 extract=True paused=False
+roomAgain Browse id=1 ready=True outside=255 center=255 dist=0.41 album=True target=True seq=Revealed parts=0 extract=True paused=False
+roomAgainTarget Browse id=1 ready=True outside=255 center=255 dist=0.41 album=True target=True seq=Revealed parts=0 extract=True paused=False

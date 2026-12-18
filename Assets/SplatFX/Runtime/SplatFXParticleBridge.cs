@@ -142,6 +142,17 @@ namespace SplatFX
         [Tooltip("Temps écoulé depuis le spawn des particules de la transition (s, écrit par le bridge).")]
         public float transitionTime;
 
+        [Header("Album extraction (Phase 4.7)")]
+        [Tooltip("Extrait les particules d'une surface intacte : surface -> nuage -> vol vers le 4DGS.")]
+        public bool extractMode;
+        public Vector3 extractGatherPoint;
+        [Min(0.05f)] public float extractStagger = 0.32f;
+        [Min(0.05f)] public float extractMove = 0.55f;
+        [Min(0.05f)] public float flyStart = 1.15f;
+        [Min(0.05f)] public float flyMove = 0.95f;
+        [Min(0.02f)] public float gatherRadius = 0.16f;
+        [Range(0f, 1f)] public float frameDesaturation = 1f;
+
         // ---------------------------------------------------------------- etat
 
         [StructLayout(LayoutKind.Sequential)]
@@ -265,6 +276,15 @@ namespace SplatFX
         static readonly int kFlightDelay = Shader.PropertyToID("_FlightDelay");
         static readonly int kArcHeight = Shader.PropertyToID("_ArcHeight");
         static readonly int kSwirl = Shader.PropertyToID("_Swirl");
+        static readonly int kExtractMode = Shader.PropertyToID("_ExtractMode");
+        static readonly int kGatherPoint = Shader.PropertyToID("_GatherPoint");
+        static readonly int kExtractStagger = Shader.PropertyToID("_ExtractStagger");
+        static readonly int kExtractMove = Shader.PropertyToID("_ExtractMove");
+        static readonly int kFlyStart = Shader.PropertyToID("_FlyStart");
+        static readonly int kFlyMove = Shader.PropertyToID("_FlyMove");
+        static readonly int kGatherRadius = Shader.PropertyToID("_GatherRadius");
+        static readonly int kFrameDesat = Shader.PropertyToID("_FrameDesat");
+        static readonly int kExtract = Shader.PropertyToID("_Extract");
 
         float _simTime;
 
@@ -471,19 +491,32 @@ namespace SplatFX
         // Sample the frozen video on the GPU. No full-frame ReadPixels on headset.
         public bool BeginVideoTransition(SplatFXVideoCard card)
         {
+            if (card == null) return false;
+            Texture frame = card.ShowingVideo ? card.videoImage.texture : card.posterImage.texture;
+            if (frame == null) return false;
+            Rect crop = card.ShowingVideo ? card.sourceUvRect : new Rect(0, 0, 1, 1);
+            RectTransform face = card.faceRect;
+            Matrix4x4 toWorld = face.localToWorldMatrix * Matrix4x4.TRS(face.rect.min, Quaternion.identity,
+                new Vector3(face.rect.width, face.rect.height, 1));
+            return BeginVideoTransition(frame, new Vector4(crop.x, crop.y, crop.width, crop.height),
+                toWorld, face.position, -face.forward);
+        }
+
+        // Same GPU stream, but described directly so any spatial surface (album pane,
+        // frame or card) can dissolve into the 4DGS snapshot. crop is x/y/width/height.
+        public bool BeginVideoTransition(Texture frame, Vector4 crop, Matrix4x4 faceToWorld,
+            Vector3 cardCenter, Vector3 cardNormal)
+        {
             EnsureKernels();
             EnsureBuffers();
             EnsureMaterial();
             if (_particles == null || _simCs == null || _kSpawnFromCard < 0 || _mat == null) return false;
             Clear();
-            _frozenFrame = card.ShowingVideo ? card.videoImage.texture : card.posterImage.texture;
+            _frozenFrame = frame;
             if (_frozenFrame == null) return false;
-            Rect crop = card.ShowingVideo ? card.sourceUvRect : new Rect(0, 0, 1, 1);
-            _frameCrop = new Vector4(crop.x, crop.y, crop.width, crop.height);
-            RectTransform face = card.faceRect;
-            _faceToWorld = face.localToWorldMatrix * Matrix4x4.TRS(face.rect.min, Quaternion.identity,
-                new Vector3(face.rect.width, face.rect.height, 1));
-            return QueueCard(Mathf.Min(particleCount, _particles.count), face.position, -face.forward);
+            _frameCrop = crop;
+            _faceToWorld = faceToWorld;
+            return QueueCard(Mathf.Min(particleCount, _particles.count), cardCenter, cardNormal);
         }
 
         bool QueueCard(int want, Vector3 cardCenter, Vector3 cardNormal)
@@ -835,6 +868,8 @@ namespace SplatFX
             _simCs.SetVector(kCardCenter, _pendingCardCenter);
             _simCs.SetVector(kCardNormal, _pendingCardNormal);
             _simCs.SetFloat(kCardScatter, _pendingCardScatter);
+            _simCs.SetInt(kExtractMode, extractMode ? 1 : 0);
+            _simCs.SetFloat(kFrameDesat, Mathf.Clamp01(frameDesaturation));
             _simCs.Dispatch(_kSpawnFromCard, (n + 63) / 64, 1, 1);
 
             _ringCursor = n % cap;
@@ -876,6 +911,14 @@ namespace SplatFX
             _simCs.SetFloat(kFlightDelay, Mathf.Max(0f, flightDelay));
             _simCs.SetFloat(kArcHeight, Mathf.Max(0f, arcHeight));
             _simCs.SetFloat(kSwirl, Mathf.Max(0f, swirl));
+            _simCs.SetInt(kExtractMode, extractMode ? 1 : 0);
+            _simCs.SetVector(kGatherPoint, extractGatherPoint);
+            _simCs.SetFloat(kExtractStagger, Mathf.Max(0.01f, extractStagger));
+            _simCs.SetFloat(kExtractMove, Mathf.Max(0.05f, extractMove));
+            _simCs.SetFloat(kFlyStart, Mathf.Max(0.05f, flyStart));
+            _simCs.SetFloat(kFlyMove, Mathf.Max(0.05f, flyMove));
+            _simCs.SetFloat(kGatherRadius, Mathf.Max(0.02f, gatherRadius));
+            _simCs.SetFloat(kFrameDesat, Mathf.Clamp01(frameDesaturation));
             _simCs.Dispatch(_kSimulate, (cap + 63) / 64, 1, 1);
         }
 
@@ -890,7 +933,9 @@ namespace SplatFX
             float pixelScale = cam.pixelWidth * p00 * 0.5f;
 
             _mat.SetBuffer(kParticles, _particles);
+            _mat.renderQueue = extractMode ? 3100 : 3000;
             _mat.SetFloat("_Stream", _frozenFrame != null ? 1 : 0);
+            _mat.SetFloat(kExtract, extractMode ? 1f : 0f);
             _mat.SetFloat(kPixelScale, pixelScale);
             _mat.SetVector(kTargetSize, new Vector4(cam.pixelWidth, cam.pixelHeight, 0f, 0f));
             _mat.SetFloat(kAlphaGain, alphaGain);

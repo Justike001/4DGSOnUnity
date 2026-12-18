@@ -1,0 +1,52 @@
+PASS dorm preview loops
+PASS eight media
+PASS room and actor skipped while browsing
+PASS playing video uses compact transport
+PASS pause with transport
+PASS resume with transport
+PASS seek by pinch on timeline
+PASS next via transport
+PASS previous via transport
+PASS ellipsis reveals unframed filmstrip
+PASS pinch opens grid
+PASS grid selects sunset
+PASS pinch on thumbnail selects portrait video
+PASS wrap left on filmstrip
+PASS wrap right on filmstrip
+PASS ready item 0
+PASS ready item 1
+PASS ready item 2
+PASS ready item 3
+PASS ready item 4
+PASS ready item 5
+PASS ready item 6
+PASS ready item 7
+PASS door from photo using pinch
+PASS walk outside frame does not enter
+PASS reset
+PASS walking through portal enters the room
+PASS looking around settles into the room
+PASS old floating video card retired
+PASS old UI title, hint and summon logo removed
+PASS actor stays hidden until released from the album
+PASS pinch in empty air summons the album on the left
+PASS room stays visible while album is open
+PASS pinch in empty air again closes album
+PASS pinch in empty air reopens album
+PASS pinch on another item does not release
+PASS portrait clip selected for release
+PASS pinch on video pulls particles from the video surface
+PASS album UI stays intact in place during extraction
+PASS 22000 particles gather in air from the portrait frame
+PASS album stays open as the 4DGS actor materializes
+PASS 22000 particles converge from the intact video pane
+PASS actor plays after reveal
+PASS fist pauses 4DGS actor
+PASS held fist toggles pause once
+PASS fist resumes 4DGS actor
+PASS pinch in empty air returns to the live actor
+PASS fist pauses the revealed actor with album closed
+PASS fist resumes the revealed actor
+PASS pinch in empty air re-summons the album while actor lives
+PASS pinch on video replays extraction and resets the live actor
+PASS replay reveals the actor again from the intact video pane

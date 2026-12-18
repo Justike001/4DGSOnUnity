@@ -24,6 +24,7 @@ Shader "SplatFX/ParticleDraw"
         _AlphaGain ("Alpha Gain", Float) = 0.4
         _Opacity ("Opacity", Float) = 1.0
         _Softness ("Softness", Float) = 1.0
+        _Extract ("Extract style", Float) = 0
     }
     SubShader
     {
@@ -61,6 +62,7 @@ Shader "SplatFX/ParticleDraw"
             StructuredBuffer<Particle> _Particles;
 
             float _Stream;
+            float _Extract;
             float _AlphaGain;
             float _Opacity;
             float _Softness;
@@ -142,9 +144,19 @@ Shader "SplatFX/ParticleDraw"
                 if (_Stream > .5)
                 {
                     float glint = frac(p.seed*71.37);
-                    float3 light = lerp(float3(.39,.88,1),float3(1,.61,.25),step(.52,glint));
-                    rgb = lerp(rgb, light, .28 + .62*glint) * (1.35 + .68*glint);
-                    fade = .34 + .56*glint;
+                    if (_Extract > .5)
+                    {
+                        // Neutral grey-white glints for the room extraction effect.
+                        float3 light = lerp(float3(.84,.87,.93), float3(.98,.99,1.), glint);
+                        rgb = lerp(rgb, light, .15 + .25*glint) * (.92 + .16*glint);
+                        fade = .38 + .46*glint;
+                    }
+                    else
+                    {
+                        float3 light = lerp(float3(.39,.88,1),float3(1,.61,.25),step(.52,glint));
+                        rgb = lerp(rgb, light, .28 + .62*glint) * (1.35 + .68*glint);
+                        fade = .34 + .56*glint;
+                    }
                 }
                 o.color = float4(rgb, fade * _AlphaGain * _Opacity);
                 return o;

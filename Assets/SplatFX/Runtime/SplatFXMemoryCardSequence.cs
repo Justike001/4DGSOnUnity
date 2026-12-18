@@ -59,6 +59,8 @@ namespace SplatFX
 
         [Header("Clavier (debug desktop)")]
         public bool enableKeyboard = true;
+        [Tooltip("false : la carte historique reste masquée et la transition part d'une autre source (galerie spatiale).")]
+        public bool useCardSource = true;
 
         [Header("Événements")]
         public UnityEvent onStarted;
@@ -77,6 +79,7 @@ namespace SplatFX
 
         bool _subscribed;
         bool _started;
+        bool _externalStart;
         float _warnedSpawnTime = -1f;
 
         public Phase CurrentPhase => phase;
@@ -121,7 +124,7 @@ namespace SplatFX
 
         void Subscribe()
         {
-            if (_subscribed || card == null) return;
+            if (_subscribed || card == null || !useCardSource) return;
             card.Clicked += OnCardClicked;
             _subscribed = true;
         }
@@ -135,7 +138,7 @@ namespace SplatFX
 
         void OnCardClicked()
         {
-            if (!_started) return;
+            if (!_started || !useCardSource) return;
             if (phase != Phase.Idle) return;
             if (!card.waitForTap) { Trigger(); return; }
             phase = Phase.Preview;
@@ -154,30 +157,8 @@ namespace SplatFX
                 Subscribe();
             }
             if (phase != Phase.Idle && phase != Phase.Preview) ApplyIdleState(restartVideo: true, notify: false);
-
-            elapsed = 0f;
-            phase = Phase.CardDissolving;
-            phaseProgress = 0f;
-            lastSampleCount = 0;
-            lastSpawnCount = 0;
-            lastSpawnOk = false;
-            _warnedSpawnTime = -1f;
-            lastResult = "";
-
-            // Freeze the 4DGS actor at the capture time and hide it (opacity 0 keeps the
-            // renderer alive so the snapshot hook still runs, without the temporal error
-            // caused by disabling the renderer).
-            if (targetRenderer != null) targetRenderer.enabled = true;
-            if (actor != null)
-            {
-                actor.Pause();
-                actor.SetTime(captureTime);
-                actor.opacityScale = 0f;
-                actor.Push();
-            }
-            if (disableEchoes != null)
-                foreach (var e in disableEchoes)
-                    if (e != null) e.echoEnabled = false;
+            _externalStart = false;
+            BeginSequence();
 
             if (card == null || particles == null)
             {
@@ -225,6 +206,73 @@ namespace SplatFX
             onStarted?.Invoke();
         }
 
+        // Galerie spatiale : la surface vidéo elle-même se dissout puis alimente
+        // le même flux de particules GPU que la carte historique.
+        public void TriggerFromVideo(Texture frame, Vector4 crop, Matrix4x4 faceToWorld,
+            Vector3 center, Vector3 normal)
+        {
+            if (!_started) _started = true;
+            if (phase != Phase.Idle && phase != Phase.Preview)
+                ApplyIdleState(restartVideo: false, notify: false);
+            _externalStart = true;
+            BeginSequence();
+
+            if (particles == null || frame == null)
+            {
+                phase = Phase.Failed;
+                lastResult = "missing frame or particles reference";
+                Debug.LogError("[P43] TriggerFromVideo impossible : " + lastResult);
+                return;
+            }
+            particles.particleCount = Mathf.Clamp(particleCount, 256, 100000);
+            particles.particleOpacity = 1f;
+            particles.particlesPaused = false;
+            particles.simMode = SplatFXParticleBridge.SimMode.CardConverge;
+            particles.flightDelay = cardDissolveDuration;
+            bool started = particles.BeginVideoTransition(frame, crop, faceToWorld, center, normal);
+            lastSampleCount = started ? particles.particleCount : 0;
+            lastSpawnOk = started;
+            if (!started)
+            {
+                phase = Phase.Failed;
+                lastResult = "BeginVideoTransition refused frame";
+                Debug.LogError("[P43] " + lastResult);
+            }
+            else
+            {
+                Debug.Log($"[P43] TriggerFromVideo: samples={lastSampleCount}, captureTime={captureTime:F3}, " +
+                          $"revealStart={EffectiveRevealStart:F2}s, total={TotalDuration:F2}s");
+            }
+            onStarted?.Invoke();
+        }
+
+        void BeginSequence()
+        {
+            elapsed = 0f;
+            phase = Phase.CardDissolving;
+            phaseProgress = 0f;
+            lastSampleCount = 0;
+            lastSpawnCount = 0;
+            lastSpawnOk = false;
+            _warnedSpawnTime = -1f;
+            lastResult = "";
+
+            // Freeze the 4DGS actor at the capture time and hide it (opacity 0 keeps the
+            // renderer alive so the snapshot hook still runs, without the temporal error
+            // caused by disabling the renderer).
+            if (targetRenderer != null) targetRenderer.enabled = true;
+            if (actor != null)
+            {
+                actor.Pause();
+                actor.SetTime(captureTime);
+                actor.opacityScale = 0f;
+                actor.Push();
+            }
+            if (disableEchoes != null)
+                foreach (var e in disableEchoes)
+                    if (e != null) e.echoEnabled = false;
+        }
+
         /// <summary>Relance la séquence depuis le début (carte réaffichée, vidéo relancée).</summary>
         public void Replay()
         {
@@ -250,6 +298,7 @@ namespace SplatFX
             lastSampleCount = 0;
             lastSpawnCount = 0;
             lastSpawnOk = false;
+            _externalStart = false;
             _warnedSpawnTime = -1f;
 
             if (particles != null)
@@ -266,7 +315,7 @@ namespace SplatFX
                 actor.opacityScale = 0f;
                 actor.Push();
             }
-            if (card != null)
+            if (card != null && useCardSource)
             {
                 if (restartVideo && Application.isPlaying) card.ShowCard();
                 else
@@ -275,6 +324,7 @@ namespace SplatFX
                     card.SetInteractable(true);
                 }
             }
+            else if (card != null) card.SetInteractable(false);
             if (notify) onReset?.Invoke();
         }
 
@@ -315,14 +365,14 @@ namespace SplatFX
             {
                 phase = Phase.CardDissolving;
                 phaseProgress = Mathf.Clamp01(elapsed / cardDissolveDuration);
-                if (card != null) card.SetDissolve(phaseProgress);
+                if (useCardSource && !_externalStart && card != null) card.SetDissolve(phaseProgress);
                 return;
             }
 
             // Dissolution terminée : masquer la carte et passer au vol des particules.
             if (phase == Phase.CardDissolving)
             {
-                if (card != null)
+                if (useCardSource && !_externalStart && card != null)
                 {
                     card.SetDissolve(1f);
                     card.HideCard();

@@ -6,6 +6,7 @@ Shader "SplatFX/UI/DormMemory"
         _Dissolve ("Release", Range(0,1)) = 0
         _Hover ("Focus", Float) = 0
         _Badge ("Playback cue", Float) = 0
+        _GalleryStyle ("Neutral gallery frame", Float) = 0
         _Playing ("Playing", Float) = 0
         _Progress ("Progress", Float) = 0
         _Crop ("Crop", Vector) = (0,0,1,1)
@@ -41,7 +42,7 @@ Shader "SplatFX/UI/DormMemory"
             };
             sampler2D _MainTex;
             float4 _Crop;
-            float _Badge, _Dissolve, _Hover, _Playing, _Progress;
+            float _Badge, _Dissolve, _Hover, _Playing, _Progress, _GalleryStyle;
 
             varyings vert(appdata v)
             {
@@ -81,7 +82,7 @@ Shader "SplatFX/UI/DormMemory"
                 float shade = (1-smoothstep(0,.17,uv.y))*.94 + smoothstep(.86,1,uv.y)*.52;
                 rgb *= 1-shade;
                 float a = face;
-                if (d > 0)
+                if (d > 0 && _GalleryStyle < .5)
                 {
                     // Halo, floating points and occasional four-point glints.
                     float2 grid = (p+float2(.025*sin(clock+p.y*4),-clock*.048))*7.0;
@@ -96,9 +97,20 @@ Shader "SplatFX/UI/DormMemory"
                     rgb = rim*(.88+dust);
                 }
                 float border = mask(abs(d+.004)-.005,aa);
-                rgb = lerp(rgb, rim*(1.18+focus),border);
-                a = max(a,border);
-                rgb += rim*exp(-abs(d)*42)*(.12+.19*focus);
+                if (_GalleryStyle > .5)
+                {
+                    float3 glass = lerp(float3(.31,.34,.39),float3(.82,.88,.98),saturate(.33+shine*.43+_Hover*.27));
+                    float rail = mask(abs(d-.005)-.009,aa);
+                    a = max(face,rail*.9);
+                    rgb = lerp(rgb,glass,rail);
+                    gold = float3(.74,.84,1);
+                }
+                else
+                {
+                    rgb = lerp(rgb, rim*(1.18+focus),border);
+                    a = max(a,border);
+                    rgb += rim*exp(-abs(d)*42)*(.12+.19*focus);
+                }
 
                 // Frosted play control, then a single elapsed-time indicator.
                 float2 b = (p-float2(0,-.08))/(1+.065*_Hover);

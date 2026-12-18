@@ -83,7 +83,8 @@ namespace SplatFX
             album.scripted = true;
             var none = default(DormHandInput.Sample);
             album.Step(none, none, true, 0.02f);
-            for (int i = 0; i < 60; i++) album.Step(none, none, false, 0.02f);
+            for (int i = 0; i < 110 && album.stage == SpatialAlbum.Stage.Collect; i++)
+                album.Step(none, none, false, 0.02f);
             yield return null;
             yield return new WaitForSecondsRealtime(0.35f);
             report.AppendLine("stage[open]=" + album.stage + " time=" + album.StageTime.ToString("0.00")

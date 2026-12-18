@@ -1,265 +1,690 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Video;
+using UnityEngine.XR;
 using GaussianSplatting4D.Runtime;
 using Sample = SplatFX.DormHandInput.Sample;
 
 namespace SplatFX
 {
-    public sealed class SpatialAlbum : MonoBehaviour
+    [DefaultExecutionOrder(90)]
+    public sealed partial class SpatialAlbum : MonoBehaviour
     {
         public VideoClip movie;
-        public Shader glass;
+        public VideoClip[] movies;
+        public Texture2D[] photos;
+        public Shader glass, dot;
         public DormMemory memory;
         public GaussianSplatRenderer room;
-        [Tooltip("Zero plays the entire video.")]
+        [Tooltip("Video that dissolves into the 4DGS actor when released from the album inside the room.")]
+        public VideoClip releaseClip;
+        [Tooltip("Length of the dorm preview. Set to zero for the full film.")]
         public float previewSeconds = 7.2f;
-        [Range(0,1)]
-        [Tooltip("Frosted glass opacity of the floating album pane.")]
-        public float glassOpacity = 0.58f;
-        [Tooltip("Switch on PICO colour passthrough when running on device with the PICO OpenXR SDK.")]
+        [Range(0,1)] public float glassOpacity = .58f;
+        [Tooltip("Scale of the album summoned inside the dorm room.")]
+        [Range(.45f,1f)] public float roomScale = .55f;
+        [Tooltip("Preferred distance from the eye for the in-room album.")]
+        public float roomDistance = 1.62f;
+        [Tooltip("How far left of the viewer the in-room album sits (metres).")]
+        [Range(0f,1f)] public float roomSideOffset = .44f;
         public bool passthrough = true;
-        public enum Stage { Watch, Collect, Release, LookAround, Memory }
+        public enum Stage { Watch, Collect, Release, LookAround, Room, Browse, Transforming, Revealed }
         public Stage stage;
-        public VideoPlayer Player {get; private set;}
-        public bool Ready {get; private set;}
-        public Transform Panel => panel;
-        public Vector3 Focus => hand;
-        public float StageTime => elapsed;
         public bool scripted;
+        public int Index { get; private set; }
+        public int Count => cards.Count;
+        public VideoPlayer Player => Focused?.player;
+        public bool Ready => Focused != null && Focused.ready;
+        public Transform Panel => Focused?.image.t;
+        public Vector3 Focus => Panel ? Panel.position : anchor;
+        public float StageTime => elapsed;
+        public bool Grid => gridTarget;
+        public bool Paused => Focused!=null && Focused.paused;
+        public float DistanceToDoor => Vector3.Dot(eye.position-sill,forward);
+        public bool InRoom => stage>=Stage.Room && stage<=Stage.Revealed;
+        public bool AlbumOpen => stage==Stage.Browse;
+        public bool Transforming => stage==Stage.Transforming;
+        public bool ActorLive => seq!=null && seq.phase==SplatFXMemoryCardSequence.Phase.Revealed;
+        public bool ActorPaused => actorPaused;
+        public bool TargetFocused => Focused!=null && Focused.release;
+
         SplatFXMemoryCardSequence seq;
-        Transform eye,panel;
-        Material mat, splatMat;
-        RenderTexture rt;
-        readonly DormHandInput input=new DormHandInput();
-        readonly DormHandInput.Motion left=new DormHandInput.Motion(),right=new DormHandInput.Motion();
-        float elapsed,opening,gather,travel;
-        bool rewinding;
-        Vector3 hand,initial,baseScale,anchorPos,anchorFwd;
-        static readonly int clock=Shader.PropertyToID("_AlbumClock");
-        static readonly int spanId=Shader.PropertyToID("_AlbumSpan");
-        const float OpenSeconds=.85f;
+        IthacaPlayerSafety safety;
+        Transform eye, root;
+        Camera cam;
+        GameObject landing, roomCollision;
+        Quaternion orientation;
+        Vector3 anchor, sill, forward, previous, initial;
+        int roomBit;
+        float elapsed, travel, opening, grid, gridSpeed;
+        float scroll, scrollVel, dragStart, swipeCool;
+        int departing=-1, jumpDirection;
+        float jump;
+        bool dragging, mouseHeld, gridTarget, stickHeld, ownPass, roomInitiallyVisible;
+        Vector2 mouseDown;
+        readonly DormHandInput input = new DormHandInput();
+        readonly DormHandInput.Motion left = new DormHandInput.Motion(), right = new DormHandInput.Motion();
+        const float FloorY=-.0393f, Distance=2.04f, OpenSeconds=1.86f;
+        const int None=-1, Overview=-2, Playback=-4, Main=-5;
+        const int Previous=-6, Next=-7, More=-8, Scrub=-9;
+        int hover=None, pointerDown=None;
+        float seekPosition, seekPreview=-1, browseHold;
+        bool pinnedStrip, actorPaused;
+
+        public bool FilmstripVisible=>stripMix>.55f && grid<.5f;
+
+        bool IsReleaseClip(VideoClip v)
+        {
+            if(!v)return false;
+            if(releaseClip)return v==releaseClip;
+            return v.name=="4dgs_test_qyh" || (movies!=null && movies.Length>0 && v==movies[0]);
+        }
+
+        public void ToggleFilmstrip()
+        {
+            if(!Player || gridTarget || (stage!=Stage.Watch && stage!=Stage.Browse))return;
+            pinnedStrip=!FilmstripVisible;
+            browseHold=0;
+        }
+
+        public void Seek(float ratio)
+        {
+            if(!Player || !Ready || !Player.canSetTime || (stage!=Stage.Watch && stage!=Stage.Browse))return;
+            double duration=Player.clip.length;
+            if(Index==0 && previewSeconds>.05f)duration=System.Math.Min(duration,previewSeconds);
+            Player.time=System.Math.Max(.035,System.Math.Min(duration-.08,duration*Mathf.Clamp01(ratio)));
+        }
+        static readonly int Gate=Shader.PropertyToID("_DPGate");
+        static readonly int WorldToGate=Shader.PropertyToID("_DPWorldToGate");
 
         void Start()
         {
             eye=memory.head;
+            cam=eye.GetComponent<Camera>();
             seq=memory.GetComponent<SplatFXMemoryCardSequence>();
-            var sheet=GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Destroy(sheet.GetComponent<Collider>());
-            sheet.layer=0;
-            sheet.name="Frosted album";
-            panel=sheet.transform;
-            panel.SetParent(transform,false);
-            baseScale=new Vector3(.96f,2.08f,1f);
-            panel.localScale=baseScale;
-            mat=new Material(glass);
-            mat.SetFloat("_GlassAlpha",Mathf.Clamp01(glassOpacity));
-            sheet.GetComponent<MeshRenderer>().sharedMaterial=mat;
-            rt=new RenderTexture(1280,720,0,RenderTextureFormat.ARGB32)
-                {useMipMap=true,autoGenerateMips=true,filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
-            rt.Create();
-            mat.mainTexture=rt;
-            Player=gameObject.AddComponent<VideoPlayer>();
-            Player.playOnAwake=false;
-            Player.clip=movie;
-            Player.isLooping=true;
-            Player.audioOutputMode=VideoAudioOutputMode.None;
-            Player.renderMode=VideoRenderMode.RenderTexture;
-            Player.targetTexture=rt;
-            Player.sendFrameReadyEvents=true;
-            Player.frameReady+=FirstFrame;
-            Player.seekCompleted+=_=>rewinding=false;
-            Player.errorReceived+=(_,msg)=>Debug.LogError("Album video: "+msg);
-            // Keep the film and the VR presentation free of captions.
+            safety=eye.GetComponentInParent<IthacaPlayerSafety>();
+            roomCollision=room.transform.parent.Find("CollisionRoot").gameObject;
+            roomBit=1<<room.gameObject.layer;
+            roomInitiallyVisible=(cam.cullingMask&roomBit)!=0;
+            landing=new GameObject("Approach floor",typeof(BoxCollider));
+            landing.transform.SetParent(transform,false);
+            landing.layer=9;
+            landing.GetComponent<BoxCollider>().size=new Vector3(40,.1f,40);
+            root=new GameObject("Gallery").transform;
+            root.SetParent(transform,false);
+            BuildGallery();
+            if(Count==0){Debug.LogError("Empty spatial album"); enabled=false;return;}
             memory.title.gameObject.SetActive(false);
             memory.hint.gameObject.SetActive(false);
             memory.cueGroup.gameObject.SetActive(false);
-            if(passthrough && Application.platform==RuntimePlatform.Android)
-                SpatialPassthrough.SetEnabled(true);
+            if(seq.card.FaceMaterial)seq.card.FaceMaterial.SetFloat("_GalleryStyle",1);
+            // The old floating memory card is retired in this scene. Its sequence
+            // still owns the 4DGS actor and particles, now driven by the album pane.
+            seq.useCardSource=false;
+            seq.enableKeyboard=false;
+            seq.card.gameObject.SetActive(false);
             Restart();
-        }
-
-        void FirstFrame(VideoPlayer source,long frame)
-        {
-            Ready=true;
-            source.sendFrameReadyEvents=false;
         }
 
         public void Restart()
         {
             memory.enabled=false;
+            seq.useCardSource=false;
             seq.ResetToIdle();
             seq.card.SetInteractable(false);
             seq.card.canvasGroup.alpha=0;
-            // The opening view is passthrough only: cull the 2M-splat dorm and keep the 4D
-            // actor renderer off the GPU until the album is opened or its sequence runs.
+            seq.card.gameObject.SetActive(false);
+            if(seq.particles){seq.particles.extractMode=false;seq.particles.frameDesaturation=0f;}
             ShowRoom(false);
             if(seq.targetRenderer)seq.targetRenderer.enabled=false;
             stage=Stage.Watch;
-            elapsed=opening=gather=travel=0;
-            rewinding=Ready=false;
-            panel.gameObject.SetActive(true);
-            panel.localScale=baseScale;
-            mat.SetFloat("_Ready",0);
-            mat.SetFloat("_Gather",0);
-            mat.SetFloat("_Expand",0);
-            Shader.SetGlobalFloat(spanId,0);
+            Index=0;
+            departing=-1;
+            elapsed=travel=opening=scroll=scrollVel=swipeCool=grid=gridSpeed=0;
+            hover=pointerDown=None;
+            pinnedStrip=false;
+            stripMix=stripVelocity=stripScroll=stripScrollVelocity=stripTarget=browseHold=0;
+            seekPreview=-1;
+            gridTarget=mouseHeld=dragging=stickHeld=actorPaused=false;
+            root.gameObject.SetActive(true);
+            root.localScale=Vector3.one;
+            foreach(var c in cards)
+            {
+                c.paused=false;
+                c.image.hot=c.tile.hot=0;
+                if(!c.player)continue;
+                c.player.Stop();
+                c.ready=false;
+                c.player.sendFrameReadyEvents=true;
+                c.player.Play();
+            }
+            // Leave the physical tracking origin alone. Set the virtual rig back
+            // from the doorway and enable the scanned furniture only after entry.
+            orientation=Quaternion.Euler(0,safety.spawnYaw,0);
+            forward=orientation*Vector3.forward;
+            sill=safety.spawnPosition+forward*.94f;
+            sill.y=FloorY;
+            landing.transform.position=sill-Vector3.up*.05f;
+            landing.SetActive(true);
+            roomCollision.SetActive(false);
+            var rig=safety.xrOrigin;
+            var pos=sill-forward*Distance+Vector3.up*.02f;
+            rig.SetPositionAndRotation(pos,orientation);
+            rig.position+=Vector3.ProjectOnPlane(pos-eye.position,Vector3.up);
+            Physics.SyncTransforms();
+            previous=eye.position;
+            anchor=sill;
             Place();
-            Player.Stop();
-            Player.sendFrameReadyEvents=true;
-            Player.Play();
-            BindFrame();
-            // The room shader clips against this plane; publish it before the first frame so
-            // the dorm never flashes in front of the album (a zero matrix gives a NaN normal).
-            Shader.SetGlobalMatrix("_AlbumPlane",panel.localToWorldMatrix);
-            Shader.SetGlobalVector(clock,new Vector4(1,0,-1,0));
-        }
-
-        // The splat material owns this sampler, so a global texture is replaced by its black default.
-        void BindFrame()
-        {
-            Shader.SetGlobalTexture("_AlbumFrame",rt);
-            if(!splatMat && room && room.m_ShaderSplats)
-                foreach(var candidate in Resources.FindObjectsOfTypeAll<Material>())
-                    if(candidate.shader==room.m_ShaderSplats){ splatMat=candidate; break; }
-            if(splatMat)splatMat.SetTexture("_AlbumFrame",rt);
+            Shader.SetGlobalVector(Gate,Vector4.zero);
+            if(passthrough && !ownPass && !SpatialPassthrough.Active && SpatialPassthrough.Available)
+                ownPass=SpatialPassthrough.SetEnabled(true);
+            Layout(.001f);
         }
 
         void Place()
         {
-            // A door in the room, not a canvas stuck to the lens.
-            var forward=Vector3.ProjectOnPlane(eye.forward,Vector3.up).normalized;
-            if(forward.sqrMagnitude<.01f)forward=Vector3.forward;
-            var p=eye.position+forward*2.15f;
-            p.y=1.02f;
-            panel.localScale=baseScale;
-            panel.SetPositionAndRotation(p,Quaternion.LookRotation(forward,Vector3.up));
-            anchorPos=p;
-            anchorFwd=forward;
-            initial=forward;
+            anchor.y=Mathf.Clamp(eye.position.y+.115f,1.18f,1.72f);
+            root.SetPositionAndRotation(anchor,orientation);
         }
 
-        void Walk(float dt)
+        void PlaceInRoom()
         {
-            if(scripted || Object.FindAnyObjectByType<IthacaDesktopLocomotion>()!=null)return;
-            var kb=Keyboard.current;
-            if(kb==null || eye==null || eye.parent==null)return;
-            float v=(kb.wKey.isPressed?1f:0f)-(kb.sKey.isPressed?1f:0f);
-            float h=(kb.dKey.isPressed?1f:0f)-(kb.aKey.isPressed?1f:0f);
-            if(v==0 && h==0)return;
-            var fwd=Vector3.ProjectOnPlane(eye.forward,Vector3.up).normalized;
-            var right=Vector3.ProjectOnPlane(eye.right,Vector3.up).normalized;
-            var delta=(fwd*v+right*h);
-            if(delta.sqrMagnitude>1f)delta.Normalize();
-            delta*=1.7f*dt;
-            var body=eye.parent;
-            while(body.parent!=null && body.GetComponent<CharacterController>()==null)body=body.parent;
-            var cc=body.GetComponent<CharacterController>();
-            if(cc)cc.Move(delta);
-            else body.position+=delta;
+            // Open level in front of the viewer, shifted to the left so the dorm
+            // and the particle cloud stay visible beside the album. A glance down
+            // at the left side keeps the body heading; a real turn takes the gaze.
+            Vector3 headFlat=Vector3.ProjectOnPlane(eye.forward,Vector3.up);
+            if(headFlat.sqrMagnitude<1e-4f)headFlat=Vector3.forward;
+            headFlat.Normalize();
+            Vector3 bodyFlat=Quaternion.Euler(0,safety.xrOrigin.eulerAngles.y,0)*Vector3.forward;
+            bodyFlat=Vector3.ProjectOnPlane(bodyFlat,Vector3.up).normalized;
+            Vector3 flat=Vector3.Angle(headFlat,bodyFlat)<=48f?bodyFlat:headFlat;
+            Quaternion face=Quaternion.LookRotation(flat,Vector3.up);
+            Vector3 right=Vector3.Cross(Vector3.up,flat);
+            root.localScale=Vector3.one*roomScale;
+            Vector3 desired=flat*roomDistance-right*roomSideOffset;
+            float reach=desired.magnitude;
+            Vector3 dir=desired/reach;
+            if(Physics.Raycast(eye.position,dir,out var hit,reach+.45f,1<<9,QueryTriggerInteraction.Ignore))
+                reach=Mathf.Clamp(hit.distance-.32f,1.0f,reach);
+            anchor=eye.position+dir*reach;
+            anchor.y=Mathf.Clamp(eye.position.y+.115f*roomScale,1.06f,1.66f);
+            root.SetPositionAndRotation(anchor,face);
+        }
+
+        void ShowRoom(bool show)
+        {
+            if(show && roomInitiallyVisible)cam.cullingMask|=roomBit;
+            else cam.cullingMask&=~roomBit;
+        }
+
+        public void Nudge(int dir)
+        {
+            if(dir!=0 && Count>1) Select((Index+(dir>0?1:-1)+Count)%Count);
+        }
+
+        public void Select(int index)
+        {
+            if((stage!=Stage.Watch && stage!=Stage.Browse) || Count==0)return;
+            int next=Mathf.Clamp(index,0,Count-1);
+            if(next!=Index)
+            {
+                float turn=next-stripTarget;
+                float distance=turn-Count*Mathf.Round(turn/Count);
+                jumpDirection=distance<0?-1:1;
+                stripTarget+=distance;
+                pinnedStrip=false;
+                browseHold=1.34f;
+            }
+            else if(Player && !gridTarget){pinnedStrip=false;browseHold=0;}
+            if(gridTarget || grid>.5f)
+            {
+                // Expand exactly the chosen tile from its cell.
+                scroll=next;
+                scrollVel=0;
+                departing=-1;
+            }
+            else if(next!=Index && Mathf.Abs(next-scroll)>1.04f)
+            {
+                departing=Index;
+                jump=0;
+                scroll=next;
+                scrollVel=0;
+            }
+            Index=next;
+            if(gridTarget)ToggleGrid();
+        }
+
+        public void ToggleGrid()
+        {
+            if((stage!=Stage.Watch && stage!=Stage.Browse) || dragging)return;
+            departing=-1;
+            scroll=Index;
+            scrollVel=0;
+            gridTarget=!gridTarget;
+        }
+
+        public void TogglePlayback()
+        {
+            if((stage!=Stage.Watch && stage!=Stage.Browse) || !Player || !Ready)return;
+            Focused.paused=!Focused.paused;
+            if(Paused)Player.Pause();else Player.Play();
+        }
+
+        public void Open()
+        {
+            if(stage!=Stage.Watch || !Ready || dragging || departing>=0 || Mathf.Abs(scroll-Index)>.12f || grid>.05f)return;
+            foreach(var c in cards)if(c.player)c.player.Pause();
+            stage=Stage.Collect;
+            elapsed=0;
+            hover=None;
+            scroll=Index;
+            scrollVel=0;
+        }
+
+        void Activate(int hit)
+        {
+            if(hit==Overview)ToggleGrid();
+            else if(hit==Playback)TogglePlayback();
+            else if(hit==Previous)Nudge(-1);
+            else if(hit==Next)Nudge(1);
+            else if(hit==More)ToggleFilmstrip();
+            else if(hit==Scrub)Seek(seekPosition);
+            else if(hit==Main)
+            {
+                if(gridTarget)ToggleGrid();
+                else if(InRoom)TryReleaseFocus();
+                else Open();
+            }
+            else if(hit>=0)Select(hit);
+        }
+
+        public void ToggleInRoomAlbum()
+        {
+            if(stage==Stage.Room || stage==Stage.Revealed)SummonInRoom();
+            else if(stage==Stage.Browse)CloseInRoom();
+        }
+
+        public void SummonInRoom()
+        {
+            if((stage!=Stage.Room && stage!=Stage.Revealed) || Count==0)return;
+            PlaceInRoom();
+            stage=Stage.Browse;
+            elapsed=0;
+            opening=0;
+            departing=-1;
+            hover=pointerDown=None;
+            gridTarget=false;
+            grid=gridSpeed=0;
+            pinnedStrip=false;
+            browseHold=0;
+            stripMix=stripVelocity=0;
+            swipeCool=0;
+            scroll=Index;
+            scrollVel=0;
+            stripTarget=Index;
+            stripScroll=Index;
+            stripScrollVelocity=0;
+            dragging=mouseHeld=stickHeld=false;
+            seekPreview=-1;
+            root.gameObject.SetActive(true);
+            ShowRoom(true);
+            Layout(.001f);
+        }
+
+        public void CloseInRoom()
+        {
+            if(stage!=Stage.Browse)return;
+            foreach(var c in cards)if(c.player)c.player.Pause();
+            root.gameObject.SetActive(false);
+            stage=ActorLive ? Stage.Revealed : Stage.Room;
+            elapsed=0;
+            gridTarget=false;
+            grid=gridSpeed=0;
+            ResetBrowseInput();
+            if(stage==Stage.Revealed)actorPaused=seq.actor!=null && !seq.actor.playing;
+        }
+
+        void ResetBrowseInput()
+        {
+            dragging=false;
+            mouseHeld=false;
+            pointerDown=None;
+            hover=None;
+            departing=-1;
+            pinnedStrip=false;
+            browseHold=0;
+            seekPreview=-1;
+        }
+
+        void TryReleaseFocus()
+        {
+            if(stage!=Stage.Browse || !Ready || Focused==null || !Focused.release)return;
+            if(dragging || departing>=0 || Mathf.Abs(scroll-Index)>.12f || grid>.05f || opening<.5f)return;
+            BeginRelease();
+        }
+
+        void BeginRelease()
+        {
+            var c=Focused;
+            if(c==null || c.player==null)return;
+            // The album stays exactly where it is. Only light is pulled off the
+            // clean portrait aperture of the live video surface.
+            float scale=root.lossyScale.x;
+            const float pad=.003f;
+            Vector3 localPlane=c.image.t.localScale;
+            float sizeY=Mathf.Max(.01f,(localPlane.y-2f*pad)*scale);
+            float cleanW=sizeY*c.aspect;
+            Vector3 worldCenter=c.image.t.position;
+            Quaternion worldRot=c.image.t.rotation;
+            var local=Matrix4x4.TRS(new Vector3(-cleanW*.5f,-sizeY*.5f,0f),Quaternion.identity,
+                new Vector3(cleanW,sizeY,1f));
+            var face=Matrix4x4.TRS(worldCenter,worldRot,Vector3.one)*local;
+            var crop=c.crop;
+            var uv=new Vector4(crop.x,crop.y,crop.z-crop.x,crop.w-crop.y);
+
+            Vector3 flat=Vector3.ProjectOnPlane(root.forward,Vector3.up);
+            if(flat.sqrMagnitude<1e-4f)flat=Quaternion.Euler(0,safety.xrOrigin.eulerAngles.y,0)*Vector3.forward;
+            flat.Normalize();
+            Vector3 right=Vector3.Cross(Vector3.up,flat);
+            Vector3 actorCenter=seq.particles.transform.position+Vector3.up*1.22f;
+            Vector3 gather=eye.position+flat*.88f+right*.20f;
+            gather.y=Mathf.Lerp(eye.position.y,actorCenter.y,.35f)+.05f;
+
+            var fx=seq.particles;
+            fx.extractMode=true;
+            fx.frameDesaturation=1f;
+            fx.extractGatherPoint=gather;
+            fx.extractStagger=.28f;
+            fx.extractMove=.56f;
+            fx.flyStart=1.15f;
+            fx.flyMove=.95f;
+            fx.gatherRadius=.14f;
+            fx.arcHeight=.28f;
+            fx.swirl=.10f;
+
+            c.paused=false;
+            if(c.player.isPrepared && !c.player.isPlaying)c.player.Play();
+            seq.TriggerFromVideo(c.texture,uv,face,worldCenter,-(worldRot*Vector3.forward));
+
+            stage=Stage.Transforming;
+            elapsed=0;
+            gridTarget=false;
+            grid=gridSpeed=0;
+            departing=-1;
+            dragging=mouseHeld=false;
+            pointerDown=None;
+            hover=None;
+            swipeCool=.25f;
+            opening=1;
+        }
+
+        public void ToggleActorPause()
+        {
+            if(seq==null || seq.actor==null || seq.phase!=SplatFXMemoryCardSequence.Phase.Revealed)return;
+            if(stage==Stage.Transforming)return;
+            seq.actor.TogglePlay();
+            actorPaused=!seq.actor.playing;
         }
 
         void Update()
         {
             if(scripted)return;
             var kb=Keyboard.current;
-            if(kb!=null && kb.homeKey.wasPressedThisFrame){ Restart();return; }
-            Walk(Time.unscaledDeltaTime);
-            if(stage==Stage.Memory)return;
+            if(kb!=null && kb.homeKey.wasPressedThisFrame){Restart();return;}
             input.Poll(out var l,out var r);
-            bool key=kb!=null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame);
-            bool mouse=Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame;
-            Step(l,r,key||mouse,Time.unscaledDeltaTime);
+            if((stage==Stage.Watch || stage==Stage.Browse) && opening>.2f)ReadBrowse(kb);
+            else if(stage==Stage.Room || stage==Stage.Revealed)ReadRoom(kb);
+            bool press=kb!=null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame);
+            Step(l,r,press,Time.unscaledDeltaTime);
+        }
+
+        void ReadRoom(Keyboard kb)
+        {
+            if(kb!=null && kb.tabKey.wasPressedThisFrame)ToggleInRoomAlbum();
+        }
+
+        void ReadBrowse(Keyboard kb)
+        {
+            if(kb!=null)
+            {
+                if(kb.leftArrowKey.wasPressedThisFrame)Nudge(-1);
+                if(kb.rightArrowKey.wasPressedThisFrame)Nudge(1);
+                if(kb.gKey.wasPressedThisFrame)ToggleGrid();
+                if(kb.pKey.wasPressedThisFrame)TogglePlayback();
+                if(kb.tabKey.wasPressedThisFrame)
+                {
+                    if(InRoom)ToggleInRoomAlbum();
+                    else ToggleFilmstrip();
+                }
+            }
+            var mouse=Mouse.current;
+            if(mouse!=null)
+            {
+                float wheel=mouse.scroll.ReadValue().y;
+                if(Mathf.Abs(wheel)>1 && swipeCool<=0)
+                {
+                    Nudge(wheel>0?-1:1);swipeCool=.21f;
+                }
+                var pointer=mouse.position.ReadValue();
+                var ray=cam.ScreenPointToRay(pointer);
+                int under=Hit(ray);
+                hover=XRSettings.isDeviceActive?None:under;
+                if(mouse.leftButton.wasPressedThisFrame && under!=None)
+                {
+                    mouseHeld=true;
+                    pointerDown=under;
+                    mouseDown=pointer;
+                    dragStart=scroll;
+                }
+                if(mouseHeld)
+                {
+                    float dx=pointer.x-mouseDown.x;
+                    if(pointerDown==Scrub)
+                    {
+                        seekPreview=seekPosition;
+                        if(mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
+                        {
+                            mouseHeld=false;
+                            Seek(seekPreview);
+                            seekPreview=-1;
+                            pointerDown=None;
+                        }
+                        return;
+                    }
+                    if(!gridTarget && (pointerDown>=0 || pointerDown==Main) && Mathf.Abs(dx)>12)dragging=true;
+                    if(dragging)
+                    {
+                        departing=-1;
+                        float pitch=pointerDown>=0?.060f:.34f;
+                        float next=dragStart-dx/Mathf.Max(64,cam.pixelWidth*pitch);
+                        if(Count>1)
+                        {
+                            if(next<-.5f){next+=Count;dragStart+=Count;scroll+=Count;}
+                            if(next>Count-.5f){next-=Count;dragStart-=Count;scroll-=Count;}
+                        }
+                        else next=0;
+                        scrollVel=Mathf.Lerp(scrollVel,(next-scroll)/Mathf.Max(.005f,Time.unscaledDeltaTime),.5f);
+                        scroll=next;
+                    }
+                    if(mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed)
+                    {
+                        mouseHeld=false;
+                        if(dragging)
+                        {
+                            dragging=false;
+                            scrollVel=Mathf.Clamp(scrollVel,-5,5);
+                            int index=Mathf.RoundToInt(scroll+scrollVel*.075f);
+                            Select((index+Count)%Count);
+                            // The drag already brought the target into view.
+                            departing=-1;
+                            scroll+=Count*Mathf.Round((Index-scroll)/Count);
+                        }
+                        else if(under==pointerDown && (pointer-mouseDown).magnitude<16)Activate(under);
+                        pointerDown=None;
+                    }
+                }
+            }
+            var device=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            if(!device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.primary2DAxis,out var axis) || Mathf.Abs(axis.x)<.32f)stickHeld=false;
+            else if(!stickHeld && Mathf.Abs(axis.x)>.73f){stickHeld=true;Nudge(axis.x>0?1:-1);}
         }
 
         public void Step(Sample l,Sample r,bool press,float dt)
         {
-            if(stage==Stage.Memory)return;
             var fwd=eye.parent.InverseTransformDirection(eye.forward);
             left.Step(l,fwd,dt);right.Step(r,fwd,dt);
-            dt=Mathf.Clamp(dt,0,.05f);
+            dt=Mathf.Clamp(dt,.0001f,.05f);
             elapsed+=dt;
+            swipeCool=Mathf.Max(0,swipeCool-dt);
+            bool hands=l.valid || r.valid;
+            bool fist=left.fistDown || right.fistDown;
             if(stage==Stage.Watch)
             {
-                seq.card.SetInteractable(false);
-                seq.card.canvasGroup.alpha=0;
-                if(!Ready)return;
-                opening=Mathf.Min(1,opening+dt*2);
-                mat.SetFloat("_Ready",opening);
-                mat.SetFloat("_Expand",0);
-                float length=previewSeconds>0?Mathf.Min(previewSeconds,(float)Player.length):(float)Player.length;
-                if(length>.1f && Player.time>=length && !rewinding)
+                browseHold=Mathf.Max(0,browseHold-dt);
+                if(elapsed<.22f)Place();
+                if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
+                if(hands)
                 {
-                    rewinding=true;
-                    Player.time=0;
+                    hover=Hit(new Ray(eye.position,eye.forward));
+                    bool pinch=left.pinchDown || right.pinchDown;
+                    var v=left.velocity.sqrMagnitude>right.velocity.sqrMagnitude?left.velocity:right.velocity;
+                    v=eye.parent.TransformDirection(v);
+                    float dx=Vector3.Dot(v,root.right);
+                    if(pinch && swipeCool<=0)Activate(hover);
+                    else if(!l.pinch && !r.pinch && swipeCool<=0 && Mathf.Abs(dx)>.94f &&
+                            Mathf.Abs(dx)>1.25f*Mathf.Abs(v.y) && Vector3.Angle(eye.forward,anchor-eye.position)<36)
+                    {Nudge(dx<0?1:-1);swipeCool=.46f;}
                 }
-                mat.SetFloat("_Playback",Mathf.Clamp01((float)Player.time/Mathf.Max(.1f,length)));
-                bool aimed=Vector3.Angle(eye.forward,panel.position-eye.position)<28;
-                if(press || (aimed && (left.pinchDown || right.pinchDown)))
-                {
-                    Player.Pause();
-                    stage=Stage.Collect;
-                    elapsed=0;
-                }
+                if(press)Activate(Main);
+                if(stage==Stage.Watch)Layout(dt);
             }
-            if(stage==Stage.Collect || stage==Stage.Release)
+            else if(stage==Stage.Browse)
             {
-                // The dorm is only revealed through the doorway once the pane is opened.
-                ShowRoom(true);
-                // The door stays where it is. Opening only cuts a hole you can walk through.
-                if(stage==Stage.Collect)
+                opening=Mathf.Min(1,opening+dt*2.4f);
+                if(hands)
                 {
-                    gather=Mathf.SmoothStep(0,1,elapsed/OpenSeconds);
-                    if(gather>=1){ stage=Stage.Release; elapsed=0; }
+                    hover=Hit(new Ray(eye.position,eye.forward));
+                    bool pinch=left.pinchDown || right.pinchDown;
+                    var v=left.velocity.sqrMagnitude>right.velocity.sqrMagnitude?left.velocity:right.velocity;
+                    v=eye.parent.TransformDirection(v);
+                    float dx=Vector3.Dot(v,root.right);
+                    if(pinch && swipeCool<=0)
+                    {
+                        if(hover==None)
+                        {
+                            if(gridTarget)ToggleGrid();else CloseInRoom();
+                        }
+                        else Activate(hover);
+                    }
+                    else if(!l.pinch && !r.pinch && swipeCool<=0 && Mathf.Abs(dx)>.94f &&
+                            Mathf.Abs(dx)>1.25f*Mathf.Abs(v.y) && Vector3.Angle(eye.forward,anchor-eye.position)<36)
+                    {Nudge(dx<0?1:-1);swipeCool=.46f;}
                 }
-                else gather=1;
-                hand=panel.position;
-                mat.SetFloat("_Expand",gather);
-                mat.SetFloat("_Ready",opening);
-                Shader.SetGlobalMatrix("_AlbumPlane",panel.localToWorldMatrix);
-                if(Vector3.Dot(eye.position-panel.position,panel.forward)>.12f)
+                if(stage==Stage.Browse)
                 {
-                    panel.gameObject.SetActive(false);
-                    stage=Stage.LookAround;
-                    initial=eye.forward;
-                    elapsed=0;
-                    Player.Stop();
+                    if(fist && ActorLive)ToggleActorPause();
+                    if(press)Activate(Main);
+                    if(stage==Stage.Browse)Layout(dt);
                 }
             }
-            if(stage==Stage.LookAround)
+            else if(stage==Stage.Collect || stage==Stage.Release)
+            {
+                float u=stage==Stage.Collect?Mathf.Clamp01(elapsed/OpenSeconds):1;
+                Portal(u);
+                if(u>=1 && stage==Stage.Collect){stage=Stage.Release;elapsed=0;}
+                float a=Vector3.Dot(previous-sill,forward),b=DistanceToDoor;
+                if(a<0 && b>=0)
+                {
+                    var p=Quaternion.Inverse(orientation)*(Vector3.Lerp(previous,eye.position,-a/(b-a))-sill);
+                    if(Mathf.Abs(p.x)<.585f && p.y>.05f && p.y<2.27f)
+                    {
+                        Shader.SetGlobalVector(Gate,Vector4.zero);
+                        ShowRoom(true);
+                        root.gameObject.SetActive(false);
+                        foreach(var c in cards)if(c.player)c.player.Stop();
+                        landing.SetActive(false);
+                        roomCollision.SetActive(true);
+                        Physics.SyncTransforms();
+                        if(ownPass){SpatialPassthrough.SetEnabled(false);ownPass=false;}
+                        stage=Stage.LookAround;
+                        initial=eye.forward;
+                        elapsed=0;
+                        travel=0;
+                    }
+                }
+            }
+            else if(stage==Stage.LookAround)
             {
                 travel=Mathf.Max(travel,Vector3.Angle(initial,eye.forward));
-                if((elapsed>3.1f && travel>32f) || elapsed>7f || press)
+                if((elapsed>3.1f && travel>32) || elapsed>7 || press)
                 {
-                    memory.enabled=true;
-                    stage=Stage.Memory;
+                    stage=Stage.Room;
                     elapsed=0;
                 }
             }
-            bool portal=stage==Stage.Watch || stage==Stage.Collect || stage==Stage.Release;
-            if(portal)BindFrame();
-            Shader.SetGlobalMatrix("_AlbumPlane",panel.localToWorldMatrix);
-            Shader.SetGlobalVector(clock,new Vector4(portal?1:0,stage==Stage.Watch?0:gather,0,Time.time));
+            else if(stage==Stage.Room)
+            {
+                if(hands && (left.pinchDown || right.pinchDown) && swipeCool<=0)
+                {
+                    swipeCool=.2f;
+                    SummonInRoom();
+                }
+                else if(press)SummonInRoom();
+            }
+            else if(stage==Stage.Transforming)
+            {
+                // The album remains in place and keeps playing while light is
+                // drawn off the video, gathered and sent into the room.
+                if(seq.phase==SplatFXMemoryCardSequence.Phase.Failed)
+                {
+                    stage=Stage.Browse;
+                    elapsed=0;
+                    opening=1;
+                    Layout(.001f);
+                }
+                else
+                {
+                    Layout(dt);
+                    if(seq.phase==SplatFXMemoryCardSequence.Phase.Revealed)
+                    {
+                        stage=Stage.Browse;
+                        elapsed=0;
+                        opening=1;
+                        hover=None;
+                        actorPaused=seq.actor!=null && !seq.actor.playing;
+                    }
+                }
+            }
+            else if(stage==Stage.Revealed)
+            {
+                if(hands && (left.pinchDown || right.pinchDown) && swipeCool<=0)
+                {
+                    swipeCool=.2f;
+                    SummonInRoom();
+                }
+                else
+                {
+                    if(fist)ToggleActorPause();
+                    if(press)ToggleActorPause();
+                }
+            }
+            previous=eye.position;
         }
 
-        void ShowRoom(bool show)
-        {
-            if(!room || !eye)return;
-            var cam=eye.GetComponent<Camera>();
-            if(!cam)cam=Camera.main;
-            if(!cam)return;
-            int bit=1<<room.gameObject.layer;
-            if(show)cam.cullingMask|=bit;else cam.cullingMask&=~bit;
-        }
-
-        void OnDisable()=>Shader.SetGlobalVector(clock,Vector4.zero);
+        void OnDisable()=>Shader.SetGlobalVector(Gate,Vector4.zero);
         void OnDestroy()
         {
-            if(SpatialPassthrough.Active)SpatialPassthrough.SetEnabled(false);
-            if(Player)Player.Stop();
-            Shader.SetGlobalTexture("_AlbumFrame",null);
-            if(rt){rt.Release();Destroy(rt);}
-            if(mat)Destroy(mat);
+            if(ownPass)SpatialPassthrough.SetEnabled(false);
+            if(cam)ShowRoom(true);
+            if(roomCollision)roomCollision.SetActive(true);
+            if(jambMesh)Destroy(jambMesh);
+            foreach(var c in cards)
+            {
+                if(c.player)c.player.Stop();
+                if(c.rt){c.rt.Release();Destroy(c.rt);}
+            }
+            foreach(var mat in materials)if(mat)Destroy(mat);
         }
     }
 }

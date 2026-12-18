@@ -5545,6 +5545,86 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 0.020000001, y: 0.44999996, z: 0.020000001}
   m_Center: {x: 0, y: 0, z: 0}
+--- !u!1 &126745643
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 126745646}
+  - component: {fileID: 126745645}
+  - component: {fileID: 126745644}
+  m_Layer: 0
+  m_Name: Spatial Album
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &126745644
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 126745643}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a4681cb8015664441b7a6eb441f95709, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SplatFXPassthroughProbe
+--- !u!114 &126745645
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 126745643}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a68a75b8ea96b5541bc0e86d0690c533, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SpatialAlbum
+  movie: {fileID: 32900000, guid: 47b3ba1b5ff313c4a85b977e83da955c, type: 3}
+  movies:
+  - {fileID: 32900000, guid: afc96ad47ceb23247a003180a6b4a32a, type: 3}
+  photos:
+  - {fileID: 2800000, guid: 4c06ae3ca95d73b449c1fd3825ece78f, type: 3}
+  - {fileID: 2800000, guid: e8c47df5682d3aa48b85ed79c1312ddf, type: 3}
+  - {fileID: 2800000, guid: e24b26ae45d815045895f773abd71305, type: 3}
+  - {fileID: 2800000, guid: f21d20a5ba5eab84da069f0fdf5f7e17, type: 3}
+  - {fileID: 2800000, guid: 00b421759ec034c4dbd7c0cae317177b, type: 3}
+  - {fileID: 2800000, guid: aa4ad9383ff547946b53a7c064dc4682, type: 3}
+  glass: {fileID: 4800000, guid: 31448a9df33da2a4bbf01e2322790721, type: 3}
+  dot: {fileID: 4800000, guid: 3aadbbdeed1fc774cab820fdcfcc60c3, type: 3}
+  memory: {fileID: 1715969460}
+  room: {fileID: 950089765}
+  releaseClip: {fileID: 32900000, guid: afc96ad47ceb23247a003180a6b4a32a, type: 3}
+  previewSeconds: 7.2
+  glassOpacity: 0.58
+  roomScale: 0.55
+  roomDistance: 1.62
+  roomSideOffset: 0.44
+  passthrough: 1
+  stage: 0
+  scripted: 0
+--- !u!4 &126745646
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 126745643}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &127522695
 GameObject:
   m_ObjectHideFlags: 0
@@ -34715,7 +34795,7 @@ MonoBehaviour:
   m_RenderMode: 0
   m_PointDisplaySize: 3
   m_Cutouts: []
-  m_ShaderSplats: {fileID: 4800000, guid: f3c7a940f2033c34fa5b4dc8deef4877, type: 3}
+  m_ShaderSplats: {fileID: 4800000, guid: a11beab126fa5f845b7355ffbdb1cbff, type: 3}
   m_ShaderComposite: {fileID: 4800000, guid: 7e184af7d01193a408eb916d8acafff9, type: 3}
   m_ShaderDebugPoints: {fileID: 4800000, guid: b44409fc67214394f8f47e4e2648425e, type: 3}
   m_ShaderDebugBoxes: {fileID: 4800000, guid: 4006f2680fd7c8b4cbcb881454c782be, type: 3}
@@ -41828,6 +41908,14 @@ MonoBehaviour:
   swirl: 0.36
   cardScatter: 0.02
   transitionTime: 0
+  extractMode: 0
+  extractGatherPoint: {x: 0, y: 0, z: 0}
+  extractStagger: 0.32
+  extractMove: 0.55
+  flyStart: 1.15
+  flyMove: 0.95
+  gatherRadius: 0.16
+  frameDesaturation: 1
   particleShader: {fileID: 4800000, guid: 8d48edd2a11e40a46821ab601464ee6c, type: 3}
 --- !u!4 &1123250300
 Transform:
@@ -42875,7 +42963,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!114 &1144260437
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -43074,7 +43162,7 @@ RectTransform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1144260436}
   m_LocalRotation: {x: -0, y: 0.31730464, z: -0, w: 0.94832367}
-  m_LocalPosition: {x: 0, y: 0, z: 2.3598754}
+  m_LocalPosition: {x: 0, y: 0, z: 2.9508657}
   m_LocalScale: {x: 0.000875, y: 0.000875, z: 0.000875}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -63548,6 +63636,7 @@ MonoBehaviour:
   playAfterReveal: 1
   loopAfterReveal: 1
   enableKeyboard: 0
+  useCardSource: 0
   onStarted:
     m_PersistentCalls:
       m_Calls: []
@@ -66859,72 +66948,6 @@ BoxCollider:
   serializedVersion: 3
   m_Size: {x: 0.32, y: 0.29999998, z: 0.020000001}
   m_Center: {x: 0, y: 0, z: 0}
---- !u!1 &1821638387
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1821638390}
-  - component: {fileID: 1821638389}
-  - component: {fileID: 1821638388}
-  m_Layer: 0
-  m_Name: Spatial Album
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &1821638388
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1821638387}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a4681cb8015664441b7a6eb441f95709, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SplatFXPassthroughProbe
---- !u!114 &1821638389
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1821638387}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a68a75b8ea96b5541bc0e86d0690c533, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SplatFX.SpatialAlbum
-  movie: {fileID: 32900000, guid: 47b3ba1b5ff313c4a85b977e83da955c, type: 3}
-  glass: {fileID: 4800000, guid: 31448a9df33da2a4bbf01e2322790721, type: 3}
-  memory: {fileID: 1715969460}
-  room: {fileID: 950089765}
-  previewSeconds: 7.2
-  glassOpacity: 0.58
-  passthrough: 1
-  stage: 0
-  scripted: 0
---- !u!4 &1821638390
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1821638387}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1824835897
 GameObject:
   m_ObjectHideFlags: 0
@@ -77567,4 +77590,4 @@ SceneRoots:
   - {fileID: 1533791387}
   - {fileID: 390470694}
   - {fileID: 1090784699}
-  - {fileID: 1821638390}
+  - {fileID: 126745646}
