@@ -151,7 +151,8 @@ namespace SplatFX
         [Min(0.05f)] public float flyStart = 1.15f;
         [Min(0.05f)] public float flyMove = 0.95f;
         [Min(0.02f)] public float gatherRadius = 0.16f;
-        [Range(0f, 1f)] public float frameDesaturation = 1f;
+        [Range(0f, 1f)] [Tooltip("0 = video pixel colour, 1 = 4DGS snapshot character palette.")]
+        public float characterColorMix = 1f;
 
         // ---------------------------------------------------------------- etat
 
@@ -283,7 +284,7 @@ namespace SplatFX
         static readonly int kFlyStart = Shader.PropertyToID("_FlyStart");
         static readonly int kFlyMove = Shader.PropertyToID("_FlyMove");
         static readonly int kGatherRadius = Shader.PropertyToID("_GatherRadius");
-        static readonly int kFrameDesat = Shader.PropertyToID("_FrameDesat");
+        static readonly int kCharacterColorMix = Shader.PropertyToID("_CharacterColorMix");
         static readonly int kExtract = Shader.PropertyToID("_Extract");
 
         float _simTime;
@@ -869,7 +870,7 @@ namespace SplatFX
             _simCs.SetVector(kCardNormal, _pendingCardNormal);
             _simCs.SetFloat(kCardScatter, _pendingCardScatter);
             _simCs.SetInt(kExtractMode, extractMode ? 1 : 0);
-            _simCs.SetFloat(kFrameDesat, Mathf.Clamp01(frameDesaturation));
+            _simCs.SetFloat(kCharacterColorMix, Mathf.Clamp01(characterColorMix));
             _simCs.Dispatch(_kSpawnFromCard, (n + 63) / 64, 1, 1);
 
             _ringCursor = n % cap;
@@ -918,7 +919,7 @@ namespace SplatFX
             _simCs.SetFloat(kFlyStart, Mathf.Max(0.05f, flyStart));
             _simCs.SetFloat(kFlyMove, Mathf.Max(0.05f, flyMove));
             _simCs.SetFloat(kGatherRadius, Mathf.Max(0.02f, gatherRadius));
-            _simCs.SetFloat(kFrameDesat, Mathf.Clamp01(frameDesaturation));
+            _simCs.SetFloat(kCharacterColorMix, Mathf.Clamp01(characterColorMix));
             _simCs.Dispatch(_kSimulate, (cap + 63) / 64, 1, 1);
         }
 

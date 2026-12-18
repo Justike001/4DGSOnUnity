@@ -135,10 +135,10 @@ System.Collections.IEnumerator TestAll()
         p.Select(1);Settle();
         Check(p.Index==1 && p.TargetFocused,"portrait clip selected for release");
         PinchAt(p.Panel.position);
-        Check(p.stage==SpatialAlbum.Stage.Transforming && seq.particles.extractMode && seq.particles.frameDesaturation>.99f,"pinch on video pulls particles from the video surface");
+        Check(p.stage==SpatialAlbum.Stage.Transforming && seq.particles.extractMode && seq.particles.characterColorMix>.99f && seq.particles.particleCount==44000,"pinch on video pulls particles from the video surface");
         Check(galleryRoot.gameObject.activeInHierarchy && p.Panel.gameObject.activeInHierarchy,"album UI stays intact in place during extraction");
         for(int i=0;i<180 && seq.particles.ActiveParticleCount==0;i++){p.Step(none,none,false,.016f);yield return null;}
-        Check(seq.particles.ActiveParticleCount==22000 && seq.particles.extractMode && seq.particles.gatherRadius>.05f,"22000 particles gather in air from the portrait frame");
+        Check(seq.particles.ActiveParticleCount==44000 && seq.particles.extractMode && seq.particles.gatherRadius>.05f,"44000 particles gather in air from the portrait frame");
         float until=Time.realtimeSinceStartup;
         while(p.stage==SpatialAlbum.Stage.Transforming && Time.realtimeSinceStartup-until<10)
         {
@@ -146,7 +146,7 @@ System.Collections.IEnumerator TestAll()
             yield return null;
         }
         Check(p.stage==SpatialAlbum.Stage.Browse && p.ActorLive && galleryRoot.gameObject.activeInHierarchy,"album stays open as the 4DGS actor materializes");
-        Check(seq.lastSpawnOk && seq.lastSpawnCount==22000,"22000 particles converge from the intact video pane");
+        Check(seq.lastSpawnOk && seq.lastSpawnCount==44000,"44000 particles converge from the intact video pane");
         Check(seq.actor.playing && seq.targetRenderer.enabled && seq.actor.opacityScale>.95f,"actor plays after reveal");
         Fist(true);
         Check(p.ActorPaused && !seq.actor.playing,"fist pauses 4DGS actor");
@@ -174,7 +174,7 @@ System.Collections.IEnumerator TestAll()
             p.Step(none,none,false,.02f);
             yield return null;
         }
-        Check(p.stage==SpatialAlbum.Stage.Browse && p.ActorLive && seq.lastSpawnOk && seq.lastSpawnCount==22000,"replay reveals the actor again from the intact video pane");
+        Check(p.stage==SpatialAlbum.Stage.Browse && p.ActorLive && seq.lastSpawnOk && seq.lastSpawnCount==44000,"replay reveals the actor again from the intact video pane");
         head.localRotation=look;
         p.Restart();
     }finally

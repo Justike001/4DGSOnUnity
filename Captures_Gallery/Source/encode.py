@@ -7,7 +7,7 @@ times=[float(x) for x in (folder/'time.txt').read_text(encoding='utf-8').splitli
 result=(folder/'result.txt').read_text(encoding='utf-8')
 print(len(times),times[-1],result[-160:])
 assert times[-1]>=37.95
-assert "Final Revealed 22000" in result
+assert "Final Revealed 44000" in result
 duration=38
 fps=30
 assert len(times)>=fps*duration*.95

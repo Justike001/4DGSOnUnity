@@ -19,7 +19,7 @@ float4x4 _Face;
 float4 _Crop;
 int _Stream;
 int _ExtractMode;
-float _FrameDesat;
+float _CharacterColorMix;
 float3 _GatherPoint;
 float _GatherRadius;
 float _ExtractStagger;
@@ -196,14 +196,15 @@ void CSSpawnFromCard(uint3 id : SV_DispatchThreadID)
         if (length(max(xy,0)) > .076) uv = .5 + (uv-.5)*.92;
         p.vel = p.pos = mul(_Face, float4(uv,0,1)).xyz;
         float3 src = _Frame.SampleLevel(sampler_Frame, _Crop.xy+uv*_Crop.zw, 0).rgb;
-        if (_FrameDesat > 0.001)
-        {
-            // Album release: neutral grey-white light close to the actor's palette.
-            float l = saturate(dot(src, float3(.2126,.7152,.0722))*1.15 + .08);
-            float3 neutral = float3(l*.94, l*.98, l*1.04);
-            src = lerp(src, neutral, _FrameDesat);
-        }
-        p.rgb = src;
+        // Album release: each grain inherits the colour of the 4DGS splat it is
+        // flying to (skin, grey shirt, white trousers, dark hair), optionally
+        // keeping some of the video pixel's own colour for surface continuity.
+        float3 actor = saturate(e.rgb);
+        // Keep the 4DGS palette readable at dust scale: lift chroma around luma a
+        // little so the grey shirt, warm skin, white trousers and dark hair separate.
+        float lum = dot(actor, float3(.2126,.7152,.0722));
+        actor = saturate((actor - lum)*1.4 + lum);
+        p.rgb = lerp(src, actor, _CharacterColorMix);
         // This mode uses lifeMax as launch order. Lifetime is controlled by the sequence.
         p.lifeMax = launchOrder(uv);
         p.size = 0;
@@ -303,7 +304,7 @@ void CSSimulate(uint3 id : SV_DispatchThreadID)
                 float vis = smoothstep(0.0,.075,age - delay);
                 float dust = FXHash01(ix*157u + 13u);
                 float env = vis*(.34 + .72*dust + .55*pow(dust,12.0))*(.78 + .22*smoothstep(0.0,.4,ex));
-                p.size = _ParticleSize*env*.34;
+                p.size = _ParticleSize*env*.26;
                 p.pos = ppos;
                 _Particles[i] = p;
                 return;

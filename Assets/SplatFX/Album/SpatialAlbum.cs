@@ -135,7 +135,7 @@ namespace SplatFX
             seq.card.SetInteractable(false);
             seq.card.canvasGroup.alpha=0;
             seq.card.gameObject.SetActive(false);
-            if(seq.particles){seq.particles.extractMode=false;seq.particles.frameDesaturation=0f;}
+            if(seq.particles){seq.particles.extractMode=false;seq.particles.characterColorMix=1f;}
             ShowRoom(false);
             if(seq.targetRenderer)seq.targetRenderer.enabled=false;
             stage=Stage.Watch;
@@ -393,7 +393,7 @@ namespace SplatFX
 
             var fx=seq.particles;
             fx.extractMode=true;
-            fx.frameDesaturation=1f;
+            fx.characterColorMix=1f;
             fx.extractGatherPoint=gather;
             fx.extractStagger=.28f;
             fx.extractMove=.56f;

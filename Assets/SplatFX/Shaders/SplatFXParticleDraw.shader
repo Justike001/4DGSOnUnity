@@ -146,10 +146,11 @@ Shader "SplatFX/ParticleDraw"
                     float glint = frac(p.seed*71.37);
                     if (_Extract > .5)
                     {
-                        // Neutral grey-white glints for the room extraction effect.
-                        float3 light = lerp(float3(.84,.87,.93), float3(.98,.99,1.), glint);
-                        rgb = lerp(rgb, light, .15 + .25*glint) * (.92 + .16*glint);
-                        fade = .38 + .46*glint;
+                        // Keep the 4DGS character palette (skin / shirt / trousers / hair);
+                        // add only a restrained silver glint so grains still read as dust.
+                        float3 light = lerp(float3(.88,.91,.96), float3(.99,1.,1.), glint);
+                        rgb = lerp(rgb, light, .03 + .05*glint) * (.96 + .14*glint);
+                        fade = .42 + .40*glint;
                     }
                     else
                     {

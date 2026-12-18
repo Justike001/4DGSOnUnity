@@ -37,9 +37,9 @@ PASS pinch on another item does not release
 PASS portrait clip selected for release
 PASS pinch on video pulls particles from the video surface
 PASS album UI stays intact in place during extraction
-PASS 22000 particles gather in air from the portrait frame
+PASS 44000 particles gather in air from the portrait frame
 PASS album stays open as the 4DGS actor materializes
-PASS 22000 particles converge from the intact video pane
+PASS 44000 particles converge from the intact video pane
 PASS actor plays after reveal
 PASS fist pauses 4DGS actor
 PASS held fist toggles pause once

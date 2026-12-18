@@ -43,6 +43,8 @@ namespace SplatFX.Editor
             album.room.m_ShaderSplats=fill;
             var seq=album.memory.GetComponent<SplatFXMemoryCardSequence>();
             seq.useCardSource=false;
+            seq.particleCount=44000;
+            if(seq.particles)seq.particles.particleCount=44000;
             seq.card.transform.position+=
                 Object.FindAnyObjectByType<IthacaPlayerSafety>().transform.forward*.74f;
             seq.card.gameObject.SetActive(false);
