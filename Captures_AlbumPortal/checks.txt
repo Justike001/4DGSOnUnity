@@ -1,0 +1,12 @@
+album Album -1.92 (1.01, 1.32, 0.12) edgeA=0 centerA=116
+split Opening -1.92 (1.01, 1.32, 0.12) edgeA=0 centerA=217
+gate Gate -1.92 (1.01, 1.32, 0.12) edgeA=0 centerA=225
+angle Gate -1.92 (1.33, 1.32, -0.12) edgeA=0 centerA=223
+step18 Gate -0.97 (1.58, 1.32, 0.88) edgeA=0 centerA=254
+step33 Gate -0.22 (2.03, 1.32, 1.48) edgeA=254 centerA=254
+step37 Gate -0.02 (2.15, 1.32, 1.63) edgeA=254 centerA=254
+step39 Explore 0.08 (2.21, 1.32, 1.71) edgeA=254 centerA=254
+step45 Explore 0.38 (2.39, 1.32, 1.95) edgeA=254 centerA=254
+entered Explore 0.38 (2.39, 1.32, 1.95) edgeA=254 centerA=254
+loop=True videoTime=0.333127996068199
+outside=Gate side=0.1799989 offset=1.079999
