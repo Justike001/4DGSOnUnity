@@ -1,10 +1,10 @@
 {
   "note": "Le projet n'a aucun systeme de gestion de versions. Ce manifeste + le miroir sous Assets/ sont la trace des modifications apportees au paquet com.frenchtouchfactory.ithaca-4dgs.",
-  "generatedUtc": "2026-11-30T05:45:43.0908154Z",
+  "generatedUtc": "2026-12-19T09:40:00Z",
   "package": "com.frenchtouchfactory.ithaca-4dgs",
   "files": [
     { "path": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/SplatFXHook.cs", "sha256": "550063d7a0f2ecd134869d1e1e29256812a5cd6a23fa32077f3a18bfc864ceab", "bytes": 2210, "mirror": "Assets/SplatFX/PackagePatches/upstream/SplatFXHook.cs.mirror" },
-    { "path": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs", "sha256": "d2b5caa9a4db0f4be789735cc6211cbfb93f60dc99e19cea4d2a229ec8f4f2c0", "bytes": 84458, "mirror": "Assets/SplatFX/PackagePatches/upstream/Gaussian4DSplatRenderer.cs.mirror" },
+    { "path": "Packages/com.frenchtouchfactory.ithaca-4dgs/Runtime/Gaussian4DSplatRenderer.cs", "sha256": "871612426c06c64bf972526d7427b7f3dcc76d0d291f5a1534a2d74d08b1f276", "bytes": 85037, "mirror": "Assets/SplatFX/PackagePatches/upstream/Gaussian4DSplatRenderer.cs.mirror" },
     { "path": "Packages/com.frenchtouchfactory.ithaca-4dgs/Shaders/RenderGaussianSplats.shader", "sha256": "811dd7c9f45776507b618ba86086f0fd0acd716c3d50ee25f6c2568470f088a9", "bytes": 5063, "mirror": "Assets/SplatFX/PackagePatches/upstream/RenderGaussianSplats.shader.mirror" }
   ],
   "anchors": [

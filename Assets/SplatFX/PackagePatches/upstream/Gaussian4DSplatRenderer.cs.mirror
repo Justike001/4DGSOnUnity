@@ -90,6 +90,9 @@ namespace GaussianSplatting4D.Runtime
                 var gs = kvp.Key;
                 if (gs == null || !gs.isActiveAndEnabled || !gs.HasValidAsset || !gs.HasValidRenderSetup || gs.suspended)
                     continue;
+                // ITHACA 4.2: honour the camera culling mask (see GaussianSplatRenderer.cs).
+                if ((cam.cullingMask & (1 << gs.gameObject.layer)) == 0)
+                    continue;
                 m_ActiveSplats.Add((kvp.Key, kvp.Value));
             }
             if (m_ActiveSplats.Count == 0)
@@ -186,6 +189,15 @@ namespace GaussianSplatting4D.Runtime
                 }
                 var mpb = kvp.Item2;
 
+                // AB16 4D temporal fix: evaluate the current instant BEFORE sorting.
+                // SortPoints() consumes _SplatPosDisplaced; computing view data after
+                // the sort left the depth order one frame behind, which surfaced as a
+                // one-frame noisy/garble frame whenever the loop wrapped or the actor
+                // jumped in time.
+                cmb.BeginSample(s_ProfCalcView);
+                gs.CalcViewData(cmb, cam, eye);
+                cmb.EndSample(s_ProfCalcView);
+
                 // sort
                 var matrix = gs.transform.localToWorldMatrix;
                 if (sort && !Gaussian4DSplatRenderer.coverageOnlyCameras.Contains(cam))
@@ -222,10 +234,6 @@ namespace GaussianSplatting4D.Runtime
                 mpb.SetInteger(Gaussian4DSplatRenderer.Props.SHOnly, gs.m_SHOnly ? 1 : 0);
                 mpb.SetInteger(Gaussian4DSplatRenderer.Props.DisplayIndex, gs.m_RenderMode == Gaussian4DSplatRenderer.RenderMode.DebugPointIndices ? 1 : 0);
                 mpb.SetInteger(Gaussian4DSplatRenderer.Props.DisplayChunks, gs.m_RenderMode == Gaussian4DSplatRenderer.RenderMode.DebugChunkBounds ? 1 : 0);
-
-                cmb.BeginSample(s_ProfCalcView);
-                gs.CalcViewData(cmb, cam, eye);
-                cmb.EndSample(s_ProfCalcView);
 
                 // SplatFX : modulation de visibilite par gaussienne, entre le calcul de vue
                 // (position a l'instant courant + alpha) et le dessin. Aucun cout si non utilise.
