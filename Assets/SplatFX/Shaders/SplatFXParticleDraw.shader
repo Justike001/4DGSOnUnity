@@ -175,7 +175,7 @@ Shader "SplatFX/ParticleDraw"
                         float spin=4*t*(1-t);
                         rgb=lerp(sampleData.source,actor,sampleData.characterMix*smoothstep(.015,.32,t));
                         rgb*=1+spin*(.10+.85*pow(glint,5));
-                        fade=(.30+.63*glint)*(.52+.48*smoothstep(.34,.98,t));
+                        fade=(.30+.63*glint)*(.52+.48*smoothstep(.34,.98,t))*saturate(p.life);
                     }
                     else
                     {

@@ -363,8 +363,8 @@ namespace SplatFX
             // Contact -> optical ripple -> live aperture -> threshold. The
             // clipped 3DGS and the refracting media use one opening in metres.
             float depart=Ease(0,.19f,u);
-            float grow=Ease(.14f,.84f,u);
-            float open=Ease(.17f,.92f,u);
+            float grow=Ease(.22f,.85f,u);
+            float open=Ease(.12f,.90f,u);
             float press=Mathf.Sin(Mathf.PI*Ease(0,.27f,u));
             float rebound=Mathf.Sin(Mathf.PI*Ease(.28f,.94f,u));
             var c=Focused;
@@ -380,7 +380,7 @@ namespace SplatFX
             float height=Mathf.Lerp(c.size.y,h,grow);
             var size=new Vector2(width,height)*(1-.026f*press+.034f*rebound);
             float radius=Mathf.Lerp(.092f,.124f,grow);
-            var pos=new Vector3(0,Mathf.Lerp(0,FloorY+h*.5f-anchor.y,grow),.061f*press-.094f*rebound);
+            var pos=new Vector3(0,Mathf.Lerp(0,FloorY+h*.5f-anchor.y,grow),.08f*press-.14f*rebound);
             Picture(c.image,c,pos,size,1,1,0,0,grow,open,radius);
 
             Vector2 drag=new Vector2(Vector3.Dot(steer,root.right),steer.y);
@@ -399,7 +399,12 @@ namespace SplatFX
             c.image.mat.SetVector("_Lens",new Vector4(bevel,u,hit.x,hit.y));
             var origin=t.position+orientation*new Vector3(centre.x,centre.y,0);
             Shader.SetGlobalMatrix(WorldToGate,Matrix4x4.TRS(origin,orientation,Vector3.one).inverse);
-            Shader.SetGlobalVector(Gate,new Vector4(aperture.x,aperture.y,bevel,2));
+            // Render a margin of the actual room beneath the moving film, so
+            // the feathered edge can transmit parallax without leaking at the rim.
+            float margin=Mathf.Min(.158f*Mathf.Sin(open*Mathf.PI),
+                Mathf.Min(bounds.x-Mathf.Abs(centre.x)-aperture.x,bounds.y-Mathf.Abs(centre.y)-aperture.y));
+            margin=Mathf.Max(0,margin);
+            Shader.SetGlobalVector(Gate,new Vector4(aperture.x+margin,aperture.y+margin,bevel+margin,2));
             if(open>.0001f)ShowRoom(true);
             Decor(sillLight,4,new Vector3(0,FloorY-anchor.y+.004f,0),2.2f,2,Ease(.61f,.93f,u),0);
             sillLight.t.localRotation=Quaternion.Euler(90,0,0);

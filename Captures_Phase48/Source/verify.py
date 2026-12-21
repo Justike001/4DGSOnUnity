@@ -29,6 +29,7 @@ assert "wrapped=True" in report and "held gate=Collect" in report and "result=Re
 assert "weight=1.000" in report
 rows=read(root/"interactions.txt")
 assert 'FAIL' not in rows and rows.count("PASS")==52
+write(root/"interactions.txt",rows)
 checks=[read(short/"done.txt")]
 a,b=map(int,checks[0].split("frames ")[1].split(" -> "))
 assert min(a,b)>=0 and a!=b

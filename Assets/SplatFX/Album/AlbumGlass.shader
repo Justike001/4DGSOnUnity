@@ -68,7 +68,7 @@ Shader "SplatFX/AlbumGlass"
        float reveal=sdBox(p-_Iris.xy,_Iris.zw,_Lens.x);
        float irisPulse=sin(aperture*3.14159265);
        float2 irisDirection=(p-_Iris.xy)/max(.001,length(p-_Iris.xy));
-       float lipWave=exp(-abs(reveal)*11)*irisPulse;
+       float lipWave=exp(-abs(reveal)*8)*irisPulse;
        float dTap=length(p-_Lens.zw)-_Lens.y*3.4;
        float tapWave=sin(_Lens.y*3.14159)*exp(-abs(dTap)*15);
        float peel=0;
@@ -80,7 +80,11 @@ Shader "SplatFX/AlbumGlass"
            peel=exp(-abs(front)*22)*(1-smoothstep(.32,.54,abs(filmUV.x-.5)));
            uv+=.012*peel*normalize(dir+.0001)*sin(front*46);
        }
-       uv+=irisDirection*(.038*lipWave*sin(15*reveal+.7)+.019*tapWave)/max(h,.1);
+       // A refracted copy of the film compresses into the edge of the lens.
+       // Pull the rest gently towards the viewer as the room comes into focus.
+       uv*=1-.16*irisPulse;
+       uv+=(irisDirection*(.079*lipWave*sin(9*reveal+.54)+.015*tapWave)
+            +view.xy*.028*lipWave)/max(h,.1);
        uv=lerp(_Crop.xy,_Crop.zw,saturate(uv+.5));
 
        float3 picture=tex2D(_MainTex,uv).rgb;
@@ -143,17 +147,18 @@ Shader "SplatFX/AlbumGlass"
        // No coloured emission outside the plate.
        float edgeDist=abs(reveal);
        float lensRim=mask(edgeDist-.0035,px);
-       float caustic=exp(-edgeDist*58);
-       float2 spectral=irisDirection*.005*lipWave;
+       float caustic=exp(-edgeDist*47);
+       float2 spectral=irisDirection*.003*lipWave;
        float red=tex2D(_MainTex,uv+spectral).r;
        float blue=tex2D(_MainTex,uv-spectral).b;
        picture=lerp(picture,float3(red,picture.g,blue),lipWave);
        picture=lerp(picture,frosted,.32*lipWave);
-       float interference=pow(.5+.5*cos(140*reveal-4*_Lens.y),5);
-       picture+=silver*(tapWave*.39+(.05*lipWave+caustic*.45+.26*lipWave*interference)*irisPulse);
+       float interference=pow(.5+.5*cos(93*reveal-9*_Lens.y),8);
+       picture+=silver*(tapWave*.32+(.035*lipWave+caustic*.39+.15*lipWave*interference)*irisPulse);
        float reflection=pow(saturate(.5+.5*cos(atan2(irisDirection.y,irisDirection.x+.00001)*3-14*_Lens.y)),5);
        picture=lerp(picture,lerp(.64*silver,1,reflection),lensRim*irisPulse);
-       float cover=aperture>.0001 ? smoothstep(-px*2,px*2,reveal):1;
+       float width=max(px*2,.127*irisPulse);
+       float cover=aperture>.0001 ? smoothstep(-.43*width,width,reveal):1;
        float3 c=lerp(metal,picture,onScreen);
        a=lerp(a,cover,onScreen);
        return float4(max(0,c),saturate(a)*fade);

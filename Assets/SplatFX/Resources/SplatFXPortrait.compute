@@ -1,0 +1,28 @@
+// Only dispatched during the short hand-off interval, after CalcViewData.
+#pragma kernel RevealPortrait
+#include "../Shaders/PortraitFlow.hlsl"
+
+struct ViewData
+{
+    float4 pos;
+    float2 axis1,axis2;
+    uint2 color;
+};
+RWStructuredBuffer<ViewData> _SplatViewData;
+StructuredBuffer<float3> _SplatPosDisplaced;
+uint _FXSplatCount;
+float2 _PeelOrigin;
+float4 _PortraitTiming;
+
+[numthreads(128,1,1)]
+void RevealPortrait(uint3 id : SV_DispatchThreadID)
+{
+    if(id.x>=_FXSplatCount)return;
+    ViewData v=_SplatViewData[id.x];
+    if(v.pos.w<=0)return;
+    float order=portraitOrder(portraitUV(_SplatPosDisplaced[id.x]),_PeelOrigin);
+    float a=portraitCoverage(order,_PortraitTiming.x,_PortraitTiming.y,_PortraitTiming.z,_PortraitTiming.w);
+    // RGB, depth and the sort keys stay intact. Only fade this frame's alpha.
+    float alpha=f16tof32(v.color.y & 0xffffu);
+    _SplatViewData[id.x].color.y=(v.color.y & 0xffff0000u) | f32tof16(alpha*a);
+}

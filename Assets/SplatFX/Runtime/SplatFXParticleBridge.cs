@@ -152,6 +152,11 @@ namespace SplatFX
         [NonSerialized] public bool holdPortrait;
         float portraitWeight;
         public float PortraitWeight => portraitWeight;
+        ComputeShader portraitShader;
+        int portraitKernel = -1;
+        static readonly int kPortraitTiming = Shader.PropertyToID("_PortraitTiming");
+        public bool LocalReveal => extractMode && TransitionActive && _frozenFrame &&
+                                   portraitShader && portraitKernel >= 0;
         public Vector3 extractGatherPoint;
         [Min(0.05f)] public float extractStagger = 0.32f;
         [Min(0.05f)] public float extractMove = 0.55f;
@@ -307,6 +312,8 @@ namespace SplatFX
             if (target == null) target = GetComponent<Gaussian4DSplatRenderer>();
             _snapshotCs = Resources.Load<ComputeShader>("SplatFXSnapshot");
             _simCs = Resources.Load<ComputeShader>("SplatFXParticleSim");
+            portraitShader = Resources.Load<ComputeShader>("SplatFXPortrait");
+            portraitKernel = FindK(portraitShader,"RevealPortrait");
             _kResetSnap = FindK(_snapshotCs, "CSResetSnapshot");
             _kCountAlive = FindK(_snapshotCs, "CSCountAlive");
             _kSample = FindK(_snapshotCs, "CSSampleSnapshot");
@@ -580,8 +587,24 @@ namespace SplatFX
         void OnAfterViewData(CommandBuffer cmd, Gaussian4DSplatRenderer renderer,
             GraphicsBuffer viewData, GraphicsBuffer posDisplaced, int splatCount)
         {
-            if (renderer != target || !_emitPending) return;
+            if (renderer != target) return;
             if (viewData == null || posDisplaced == null || splatCount <= 0) return;
+            if (!_emitPending)
+            {
+                if (LocalReveal && transitionTime >= flyStart+flyMove-.10f)
+                {
+                    int n = Mathf.Min(splatCount, Mathf.Min(viewData.count,posDisplaced.count));
+                    if(n<=0)return;
+                    cmd.SetComputeBufferParam(portraitShader,portraitKernel,kSplatViewData,viewData);
+                    cmd.SetComputeBufferParam(portraitShader,portraitKernel,kSplatPosDisplaced,posDisplaced);
+                    cmd.SetComputeIntParam(portraitShader,kFXSplatCount,n);
+                    cmd.SetComputeVectorParam(portraitShader,kPeelOrigin,new Vector4(extractOrigin.x,extractOrigin.y,0,0));
+                    cmd.SetComputeVectorParam(portraitShader,kPortraitTiming,new Vector4(transitionTime,
+                        extractStagger,flyStart+flyMove,Mathf.SmoothStep(0,1,portraitWeight)));
+                    cmd.DispatchCompute(portraitShader,portraitKernel,(n+127)/128,1,1);
+                }
+                return;
+            }
             if (_snapshotCs == null || _kSample < 0 || _snapshot == null) return;
 
             EnsureBuffers();
@@ -919,6 +942,8 @@ namespace SplatFX
             // For an album launch the card buffer doubles as the per-grain
             // motion history. Other modes never write it.
             _simCs.SetBuffer(_kSimulate, kCardSamples, _cardSamples);
+            _simCs.SetMatrix(kPortrait,_lastO2W.inverse);
+            _simCs.SetVector(kPeelOrigin,new Vector4(extractOrigin.x,extractOrigin.y,0,0));
             _simCs.SetInt(kParticleCapacity, cap);
             _simCs.SetFloat(kSimDt, dt);
             _simCs.SetInt(kSimMode, (int)simMode);

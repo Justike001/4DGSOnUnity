@@ -12,6 +12,7 @@
 #pragma kernel CSSimulate
 #pragma kernel CSKillAll
 #include "../Shaders/MemorySweep.hlsl"
+#include "../Shaders/PortraitFlow.hlsl"
 
 Texture2D<float4> _Frame;
 SamplerState sampler_Frame;
@@ -203,7 +204,7 @@ void CSSpawnFromCard(uint3 id : SV_DispatchThreadID)
             // anatomical correspondence instead of emitting a rectangular grid.
             float3 local = mul(_Portrait,float4(e.pos,1)).xyz;
             float2 grainOffset = float2(FXHash01(rid+23u),FXHash01(rid+43u))-.5;
-            uv = clamp(float2(.49-local.x/.986, (local.y-.285)/1.75)
+            uv = clamp(portraitUV(local)
                      + grainOffset*float2(.041,.024),.018,.982);
         }
         p.vel = p.pos = mul(_Face, float4(uv,0,1)).xyz;
@@ -214,8 +215,7 @@ void CSSpawnFromCard(uint3 id : SV_DispatchThreadID)
             // Snapshot RGB is in the actor's training (gamma) space.
             // Keep it intact until drawing; retain the real source pixel too.
             p.rgb = e.rgb;
-            float radial=length((uv-_PeelOrigin)*float2(.563,1));
-            p.lifeMax=saturate(radial*.54 + (1-uv.y)*.65 + (p.seed-.5)*.112);
+            p.lifeMax=saturate(portraitOrder(uv,_PeelOrigin)+(p.seed-.5)*.112);
             CardSample m=(CardSample)0;
             m.rgb=src;
             m.pad1=_CharacterColorMix;
@@ -322,6 +322,10 @@ void CSSimulate(uint3 id : SV_DispatchThreadID)
                 float width=(.33+.49*h.z+.68*bright)*(1+.14*arc*flutter);
                 float weight=lerp(.36+.08*arc+.69*pose,.56+.57*expand,_PortraitWeight);
                 p.size=_ParticleSize*visible*width*weight;
+                // Life is the local coverage complement for this mode, not a
+                // countdown. Leave positions intact for the last frame.
+                float order=portraitOrder(portraitUV(mul(_Portrait,float4(p.target,1)).xyz),_PeelOrigin);
+                p.life=1-portraitCoverage(order,_TransitionTime,_ExtractStagger,_FlyStart+_FlyMove,_PortraitWeight);
                 _Particles[i] = p;
                 return;
             }

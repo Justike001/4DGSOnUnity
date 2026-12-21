@@ -414,15 +414,17 @@ namespace SplatFX
             phase = Phase.Revealing;
             phaseProgress = rp;
             float smooth = rp * rp * (3f - 2f * rp);
+            bool localReveal = _externalStart && particles && particles.LocalReveal;
             if (actor != null)
             {
-                actor.opacityScale = smooth;
+                actor.opacityScale = localReveal ? 1f : smooth;
                 actor.Push();
             }
             if (particles != null)
             {
                 // Les particules s'effacent pendant que l'acteur se matérialise.
-                particles.particleOpacity = Mathf.Clamp01(1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 1f, rp)));
+                particles.particleOpacity = localReveal ? 1f :
+                    Mathf.Clamp01(1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 1f, rp)));
             }
 
             if (rp >= 0.999f) CompleteReveal();

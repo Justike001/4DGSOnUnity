@@ -1,33 +1,33 @@
 Revealed 44000 18 video frames 6 -> 107
-MotionShort sample 4: RGB max error 0.0, target max error 0.0, distance to final position (max component) 1.5523748397827148
+MotionShort sample 4: RGB max error 0.0, target max error 0.0, distance to final position (max component) 1.5594353675842285
 MotionShort sample 15: RGB max error 0.0, target max error 0.0, distance to final position (max component) 0.0
-SpatialMotion sample 8: RGB max error 0.0, target max error 0.0, distance to final position (max component) 1.405954360961914
+SpatialMotion sample 8: RGB max error 0.0, target max error 0.0, distance to final position (max component) 1.3971705436706543
 SpatialMotion sample 15: RGB max error 0.0, target max error 0.0, distance to final position (max component) 0.0
 held gate=Collect elapsed=0.9118
-0 t=0.048 weight=0.000 offset=(0.000, 0.000, 0.000)
-1 t=0.162 weight=0.000 offset=(0.000, 0.000, 0.000)
-2 t=0.321 weight=0.000 offset=(0.000, 0.000, 0.000)
-3 t=0.482 weight=0.053 offset=(0.001, 0.000, -0.002)
-4 t=0.641 weight=0.251 offset=(0.014, 0.000, -0.043)
-5 t=0.802 weight=0.452 offset=(0.039, 0.000, -0.120)
-6 t=0.961 weight=0.651 offset=(0.067, 0.000, -0.202)
-7 t=1.122 weight=0.852 offset=(0.087, 0.000, -0.265)
+0 t=0.032 weight=0.000 offset=(0.000, 0.000, 0.000)
+1 t=0.160 weight=0.000 offset=(0.000, 0.000, 0.000)
+2 t=0.320 weight=0.000 offset=(0.000, 0.000, 0.000)
+3 t=0.482 weight=0.052 offset=(0.001, 0.000, -0.002)
+4 t=0.643 weight=0.253 offset=(0.014, 0.000, -0.043)
+5 t=0.803 weight=0.454 offset=(0.039, 0.000, -0.120)
+6 t=0.960 weight=0.650 offset=(0.066, 0.000, -0.201)
+7 t=1.123 weight=0.854 offset=(0.088, 0.000, -0.266)
 8 t=1.240 weight=1.000 offset=(0.253, 0.128, -0.404)
-9 t=1.441 weight=1.000 offset=(0.255, 0.129, -0.405)
+9 t=1.443 weight=1.000 offset=(0.255, 0.129, -0.405)
 10 t=1.602 weight=1.000 offset=(0.255, 0.129, -0.405)
-11 t=1.763 weight=1.000 offset=(0.255, 0.129, -0.405)
-12 t=1.920 weight=1.000 offset=(0.255, 0.129, -0.405)
+11 t=1.762 weight=1.000 offset=(0.255, 0.129, -0.405)
+12 t=1.921 weight=1.000 offset=(0.255, 0.129, -0.405)
 13 t=2.083 weight=1.000 offset=(0.255, 0.129, -0.405)
-14 t=2.241 weight=1.000 offset=(0.255, 0.129, -0.405)
-15 t=2.403 weight=1.000 offset=(0.255, 0.129, -0.405)
-16 t=2.564 weight=1.000 offset=(0.255, 0.129, -0.405)
-17 t=2.720 weight=1.000 offset=(0.255, 0.129, -0.405)
+14 t=2.242 weight=1.000 offset=(0.255, 0.129, -0.405)
+15 t=2.402 weight=1.000 offset=(0.255, 0.129, -0.405)
+16 t=2.562 weight=1.000 offset=(0.255, 0.129, -0.405)
+17 t=2.725 weight=1.000 offset=(0.255, 0.129, -0.405)
 result=Revealed count=44000
-seam00 t=0.91462
-seam01 t=0.94777
-seam02 t=0.98083
-seam03 t=0.01695
-seam04 t=0.06057
-seam05 t=0.10065
-seam06 t=0.13967
+seam00 t=0.91333
+seam01 t=0.94628
+seam02 t=0.97729
+seam03 t=0.00849
+seam04 t=0.04350
+seam05 t=0.07398
+seam06 t=0.10424
 wrapped=True

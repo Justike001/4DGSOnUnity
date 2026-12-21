@@ -448,8 +448,8 @@ namespace SplatFX
             fx.gatherRadius=.115f;
             fx.arcHeight=.235f;
             fx.swirl=.148f;
-            seq.revealStartTime=fx.flyStart+fx.flyMove+fx.extractStagger*.47f;
-            seq.revealDuration=.84f;
+            seq.revealStartTime=fx.flyStart+fx.flyMove-.05f;
+            seq.revealDuration=fx.extractStagger+.48f;
             c.paused=false;
             if(c.player.isPrepared && !c.player.isPlaying)c.player.Play();
             seq.TriggerFromVideo(c.texture,uv,face,worldCenter,-(worldRot*Vector3.forward));
