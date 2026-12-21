@@ -196,7 +196,7 @@ namespace SplatFX
         }
 
         void Picture(Surface s,Card card,Vector3 pos,Vector2 size,float opacity,float focus,float mini,
-                     float controls,float morph=0,float aperture=0,float radius=.055f,float release=0,float lift=0)
+                     float controls,float morph=0,float aperture=0,float radius=.055f)
         {
             if(opacity<.001f){s.t.gameObject.SetActive(false);return;}
             s.t.gameObject.SetActive(true);
@@ -211,7 +211,18 @@ namespace SplatFX
             s.mat.SetVector("_State",new Vector4(opacity,focus,s.hot,mini));
             s.mat.SetVector("_Film",new Vector4(card.aspect,playhead,card.paused?1:0,controls));
             s.mat.SetVector("_Gate",new Vector4(morph,aperture,Time.time,radius));
-            s.mat.SetVector("_Release",new Vector4(release,lift,0,0));
+            // A local touch ripple never affects the thumbnails or changes
+            // the pose/opacity of the album during the extraction.
+            Vector4 ripple=Vector4.zero;
+            if(Transforming && card==Focused && s==card.image)
+            {
+                var fx=seq.particles;
+                var uv=fx.extractOrigin;
+                ripple=new Vector4(fx.transitionTime/Mathf.Max(.05f,fx.extractStagger),1,uv.x,uv.y);
+            }
+            s.mat.SetVector("_Release",ripple);
+            s.mat.SetVector("_Iris",Vector4.zero);
+            s.mat.SetVector("_Lens",Vector4.zero);
         }
 
         float FilmX(float index)
@@ -343,38 +354,56 @@ namespace SplatFX
                 Picture(s,c,finalPos,size,c.ready?Mathf.Lerp(opacity,alpha,tile):0,
                     Mathf.Lerp(focus,current?1:.93f,grid),grid*.90f,controls,0,0,Mathf.Lerp(.092f,.018f,grid));
             }
-            Controls(dt,Ease(.2f,1,opening),0);
+            float quiet=Transforming?Ease(0,.33f,seq.elapsed)*(1-Ease(.78f,1,seq.elapsed/seq.TotalDuration)):0;
+            Controls(dt,Ease(.2f,1,opening)*(1-quiet),quiet);
         }
 
         void Portal(float u)
         {
-            float depart=Ease(.0f,.23f,u);
-            float grow=Ease(.12f,.72f,u);
-            float open=Ease(.43f,.965f,u);
-            float recoil=.046f*Mathf.Sin(Mathf.PI*Ease(.0f,.29f,u));
-            float stretch=.035f*Mathf.Sin(Mathf.PI*Ease(.43f,1,u));
+            // Contact -> optical ripple -> live aperture -> threshold. The
+            // clipped 3DGS and the refracting media use one opening in metres.
+            float depart=Ease(0,.19f,u);
+            float grow=Ease(.14f,.84f,u);
+            float open=Ease(.17f,.92f,u);
+            float press=Mathf.Sin(Mathf.PI*Ease(0,.27f,u));
+            float rebound=Mathf.Sin(Mathf.PI*Ease(.28f,.94f,u));
             var c=Focused;
             grid=0;
             Controls(.04f,1-depart,depart);
             backing.t.gameObject.SetActive(false);
             foreach(var other in cards)if(other!=c)other.image.t.gameObject.SetActive(false);
             var t=c.image.t;
-            t.localRotation=Quaternion.identity;
             c.image.hot=0;
+            t.localRotation=Quaternion.identity;
             const float h=2.27f;
-            var size=Vector2.Lerp(c.size,new Vector2(1.22f,h),grow);
-            size.x*=1-recoil+stretch;
-            size.y*=1-recoil;
+            float width=Mathf.Lerp(c.size.x,1.22f,Ease(.27f,.81f,u));
+            float height=Mathf.Lerp(c.size.y,h,grow);
+            var size=new Vector2(width,height)*(1-.026f*press+.034f*rebound);
             float radius=Mathf.Lerp(.092f,.124f,grow);
-            var pos=new Vector3(0,Mathf.Lerp(0,FloorY+h*.5f-anchor.y,grow),recoil*1.6f);
-            Picture(c.image,c,pos,size,1,1,0,c.player?1-depart:0,grow,open,radius);
-            Shader.SetGlobalMatrix(WorldToGate,Matrix4x4.TRS(t.position,orientation,Vector3.one).inverse);
-            Shader.SetGlobalVector(Gate,new Vector4(size.x*.5f,size.y*.5f,radius,1+open));
-            // Hide the 2M room splats until the leaves start separating.
-            if(u>.40f)ShowRoom(true);
-            Decor(sillLight,4,new Vector3(0,FloorY-anchor.y+.004f,0),2.2f,2,open,0);
+            var pos=new Vector3(0,Mathf.Lerp(0,FloorY+h*.5f-anchor.y,grow),.061f*press-.094f*rebound);
+            Picture(c.image,c,pos,size,1,1,0,0,grow,open,radius);
+
+            Vector2 drag=new Vector2(Vector3.Dot(steer,root.right),steer.y);
+            Vector2 hit=Vector2.Scale(portalHit,size)+drag;
+            Vector2 bounds=size*.5f;
+            hit.x=Mathf.Clamp(hit.x,-bounds.x*.78f,bounds.x*.78f);
+            hit.y=Mathf.Clamp(hit.y,-bounds.y*.78f,bounds.y*.78f);
+            Vector2 centre=hit*(1-open)*(1-open);
+            float minExtent=Mathf.Min(bounds.x,bounds.y);
+            // Start circular. First gain height, then open at the sides.
+            float round=1-Ease(.08f,.81f,open);
+            Vector2 aperture=Vector2.Lerp(bounds,Vector2.one*minExtent,round)*open;
+            float bevel=Mathf.Lerp(radius,minExtent,round)*open;
+            if(open>=1){aperture=bounds;bevel=radius;centre=Vector2.zero;}
+            c.image.mat.SetVector("_Iris",new Vector4(centre.x,centre.y,aperture.x,aperture.y));
+            c.image.mat.SetVector("_Lens",new Vector4(bevel,u,hit.x,hit.y));
+            var origin=t.position+orientation*new Vector3(centre.x,centre.y,0);
+            Shader.SetGlobalMatrix(WorldToGate,Matrix4x4.TRS(origin,orientation,Vector3.one).inverse);
+            Shader.SetGlobalVector(Gate,new Vector4(aperture.x,aperture.y,bevel,2));
+            if(open>.0001f)ShowRoom(true);
+            Decor(sillLight,4,new Vector3(0,FloorY-anchor.y+.004f,0),2.2f,2,Ease(.61f,.93f,u),0);
             sillLight.t.localRotation=Quaternion.Euler(90,0,0);
-            float depth=Ease(.48f,.94f,u);
+            float depth=Ease(.73f,.97f,u);
             jamb.t.gameObject.SetActive(depth>0);
             jamb.t.localPosition=pos;
             jamb.t.localScale=new Vector3(size.x/1.22f,size.y/h,.1f+.9f*depth);

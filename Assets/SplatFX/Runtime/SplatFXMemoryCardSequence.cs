@@ -358,7 +358,11 @@ namespace SplatFX
         {
             if (phase == Phase.Idle || phase == Phase.Preview || phase == Phase.Revealed || phase == Phase.Failed) return;
 
-            elapsed += dt;
+            // Stay phase-locked to the GPU stream while a pinch holds the
+            // portrait. Keep the timed fallback if a snapshot is unavailable.
+            if (_externalStart && particles && particles.extractMode && particles.TransitionActive)
+                elapsed = particles.transitionTime;
+            else elapsed += dt;
             float revealStart = EffectiveRevealStart;
 
             if (elapsed < cardDissolveDuration)

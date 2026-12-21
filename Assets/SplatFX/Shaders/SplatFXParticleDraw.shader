@@ -60,6 +60,14 @@ Shader "SplatFX/ParticleDraw"
             };
 
             StructuredBuffer<Particle> _Particles;
+            struct StreamSample
+            {
+                float3 motion;
+                float progress;
+                float3 source;
+                float characterMix;
+            };
+            StructuredBuffer<StreamSample> _CardSamples;
 
             float _Stream;
             float _Extract;
@@ -131,6 +139,20 @@ Shader "SplatFX/ParticleDraw"
                 if (_Stream > .5)
                     ndc = quad * max(p.size*float2(UNITY_MATRIX_P._m00,abs(UNITY_MATRIX_P._m11))/clip.w,
                                      2.0/max(_TargetSize.xy,1.0));
+                StreamSample sampleData=(StreamSample)0;
+                if (_Extract>.5 && _Stream>.5)
+                {
+                    sampleData=_CardSamples[instID];
+                    float4 prev=mul(UNITY_MATRIX_VP,float4(p.pos-sampleData.motion,1));
+                    float2 motion=(clip.xy/clip.w-prev.xy/max(.05,prev.w))*_TargetSize.xy*.5;
+                    float len=length(motion);
+                    float2 along=len>.001?motion/len:float2(1,0);
+                    float2 across=float2(-along.y,along.x);
+                    float radius=max(1.05,p.size*abs(UNITY_MATRIX_P._m11)*_TargetSize.y*.5/clip.w);
+                    float streak=min(10.,len)*(.24+.76*p.seed);
+                    float2 pixels=along*((radius+streak)*quad.x-streak*.8)+across*radius*quad.y;
+                    ndc=pixels*2/max(_TargetSize.xy,1);
+                }
                 clip.xy += ndc * clip.w;
                 o.vertex = clip;
 
@@ -146,11 +168,14 @@ Shader "SplatFX/ParticleDraw"
                     float glint = frac(p.seed*71.37);
                     if (_Extract > .5)
                     {
-                        // Keep the 4DGS character palette (skin / shirt / trousers / hair);
-                        // add only a restrained silver glint so grains still read as dust.
-                        float3 light = lerp(float3(.88,.91,.96), float3(.99,1.,1.), glint);
-                        rgb = lerp(rgb, light, .03 + .05*glint) * (.96 + .14*glint);
-                        fade = .42 + .40*glint;
+                        // Match Gaussian4DComposite: gamma-coded SH colour must
+                        // be linearized before it is blended into a linear target.
+                        float3 actor=GammaToLinearSpace(max(p.rgb,0));
+                        float t=sampleData.progress;
+                        float spin=4*t*(1-t);
+                        rgb=lerp(sampleData.source,actor,sampleData.characterMix*smoothstep(.015,.32,t));
+                        rgb*=1+spin*(.10+.85*pow(glint,5));
+                        fade=(.30+.63*glint)*(.52+.48*smoothstep(.34,.98,t));
                     }
                     else
                     {
@@ -172,6 +197,7 @@ Shader "SplatFX/ParticleDraw"
                 float3 rgb = i.color.rgb;
                 if (_RenderMode == 0u) rgb = _DebugColor.rgb;
 
+                if (_Stream > .5 && _Extract > .5) return float4(rgb*a, a);
                 if (_Stream > .5) return float4(rgb*a, a*.85);
                 if (_RenderMode == 2u)
                     return float4(rgb * a, 0.0);        // additif pur : pas de contribution alpha

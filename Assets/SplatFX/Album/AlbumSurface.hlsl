@@ -4,6 +4,7 @@ struct V { float4 pos:SV_POSITION; float2 uv:TEXCOORD0; float3 view:TEXCOORD1; U
 sampler2D _MainTex;
 CBUFFER_START(UnityPerMaterial)
 float4 _Size,_State,_Crop,_Gate,_Film,_Release;
+float4 _Iris,_Lens;
 float _GlassAlpha;
 CBUFFER_END
 V vert(In i)

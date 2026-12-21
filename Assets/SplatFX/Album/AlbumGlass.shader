@@ -8,7 +8,9 @@ Shader "SplatFX/AlbumGlass"
   _State("Opacity, focus, hover, mini",Vector)=(1,1,0,0)
   _Film("Aspect, playhead, paused, playback controls",Vector)=(1,0,0,0)
   _Gate("Morph, aperture, time, radius",Vector)=(0,0,0,.05)
-  _Release("Dissolve sweep",Vector)=(0,0,0,0)
+  _Release("Portrait pulse",Vector)=(0,0,0,0)
+  _Iris("Aperture centre and half extents",Vector)=(0,0,0,0)
+  _Lens("Aperture radius, clock, contact",Vector)=(0,0,0,0)
   _GlassAlpha("Glass",Float)=.58
  }
  SubShader
@@ -61,13 +63,24 @@ Shader "SplatFX/AlbumGlass"
        float frame=lerp(.0014,.041,morph);
        float outer=inner-frame;
        float stroke=lerp(.0005,.0024,morph);
-       // A narrow moving seam splits the selected frame. The picture compresses
-       // very slightly as each half folds towards its jamb.
-       float side=abs(p.x)/h.x;
-       float split=side-aperture*1.035;
-       float bend=sin(aperture*3.14159)*exp(-abs(split)*5.5);
-       uv.x-=sign(uv.x)*bend*.076;
-       uv.y*=1-.054*bend;
+       // The surface responds where the ray or pinch landed. A tight meniscus
+       // moves with the cut; nothing is drawn beyond the album's outside edge.
+       float reveal=sdBox(p-_Iris.xy,_Iris.zw,_Lens.x);
+       float irisPulse=sin(aperture*3.14159265);
+       float2 irisDirection=(p-_Iris.xy)/max(.001,length(p-_Iris.xy));
+       float lipWave=exp(-abs(reveal)*11)*irisPulse;
+       float dTap=length(p-_Lens.zw)-_Lens.y*3.4;
+       float tapWave=sin(_Lens.y*3.14159)*exp(-abs(dTap)*15);
+       float peel=0;
+       if(_Release.y>.5 && _Release.x<1.4)
+       {
+           float2 filmUV=uv+.5;
+           float2 dir=(filmUV-_Release.zw)*float2(.563,1);
+           float front=.54*length(dir)+.65*(1-filmUV.y)-_Release.x;
+           peel=exp(-abs(front)*22)*(1-smoothstep(.32,.54,abs(filmUV.x-.5)));
+           uv+=.012*peel*normalize(dir+.0001)*sin(front*46);
+       }
+       uv+=irisDirection*(.038*lipWave*sin(15*reveal+.7)+.019*tapWave)/max(h,.1);
        uv=lerp(_Crop.xy,_Crop.zw,saturate(uv+.5));
 
        float3 picture=tex2D(_MainTex,uv).rgb;
@@ -90,30 +103,16 @@ Shader "SplatFX/AlbumGlass"
            }
            picture=lerp(picture,peripheral/9.*(.96-.14*blur),soft);
        }
-       if(morph<.001)
+       if(_Lens.y<=0)
        {
            float hairline=mask(abs(inner+.0009)-.00085,px);
            float reflectance=.035+hover*.15+.09*saturate(i.uv.y);
            float3 rgb=lerp(picture,1,hairline*reflectance);
            float feather=soft*smoothstep(.02,.5,distanceFromImage);
            float a=mask(inner,px)*fade*(1-.46*feather);
-           float lift=max(_Release.y,0);
-           if(lift>0.0001)
-           {
-               float rimMask=mask(abs(inner+.0011)-.0011,px);
-               rgb+=float3(.74,.86,1.)*rimMask*(.10+.42*lift);
-               a=max(a,rimMask*(.30+.45*lift)*fade);
-           }
-           float release=_Release.x;
-           if(release>0.0001)
-           {
-               // The pane peels off in the same order the GPU stream launches
-               // its coloured particles (clean portrait aperture, top to bottom).
-               float2 sweep=saturate(fit+.5);
-               float k=launchOrder(sweep)-release;
-               rgb+=float3(.72,.84,1.)*(exp(-abs(k)*36.)*1.55+exp(-max(k,0.)*7.)*.10);
-               a*=smoothstep(-.013,.010,k);
-           }
+           // A travelling lift of the original colours, no dissolve and no
+           // tinted glow. Only the moving particles leave the frame.
+           rgb+=peel*(.39*rgb+.052);
            return float4(rgb,a);
        }
        float3 frosted=blurFilm(uv,view.xy);
@@ -142,14 +141,19 @@ Shader "SplatFX/AlbumGlass"
        metal+=silver*(.032+.075*sin(3.14159*u))*morph;
        float a=mask(outer,px)*lerp(.45+_GlassAlpha*.42,.95,morph);
        // No coloured emission outside the plate.
-       float band=exp(-abs(split)*68)*sin(aperture*3.14159);
-       picture=lerp(picture,frosted,.025*(1-focus));
-       picture*=lerp(.78,1,focus);
-       float prism=abs(split-.024*sin(3.14159*aperture));
-       picture+=silver*(band*1.60+bend*.24+exp(-prism*112)*bend*.47);
-       float glimmer=exp(-abs((p.y+.35*p.x)/h.y-(morph*3.4-1.65))*7);
-       picture+=silver*.32*glimmer*sin(morph*3.14159);
-       float cover=smoothstep(-.009,.009,split+.014*(1-aperture));
+       float edgeDist=abs(reveal);
+       float lensRim=mask(edgeDist-.0035,px);
+       float caustic=exp(-edgeDist*58);
+       float2 spectral=irisDirection*.005*lipWave;
+       float red=tex2D(_MainTex,uv+spectral).r;
+       float blue=tex2D(_MainTex,uv-spectral).b;
+       picture=lerp(picture,float3(red,picture.g,blue),lipWave);
+       picture=lerp(picture,frosted,.32*lipWave);
+       float interference=pow(.5+.5*cos(140*reveal-4*_Lens.y),5);
+       picture+=silver*(tapWave*.39+(.05*lipWave+caustic*.45+.26*lipWave*interference)*irisPulse);
+       float reflection=pow(saturate(.5+.5*cos(atan2(irisDirection.y,irisDirection.x+.00001)*3-14*_Lens.y)),5);
+       picture=lerp(picture,lerp(.64*silver,1,reflection),lensRim*irisPulse);
+       float cover=aperture>.0001 ? smoothstep(-px*2,px*2,reveal):1;
        float3 c=lerp(metal,picture,onScreen);
        a=lerp(a,cover,onScreen);
        return float4(max(0,c),saturate(a)*fade);

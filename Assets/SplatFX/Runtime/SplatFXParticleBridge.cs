@@ -142,9 +142,16 @@ namespace SplatFX
         [Tooltip("Temps écoulé depuis le spawn des particules de la transition (s, écrit par le bridge).")]
         public float transitionTime;
 
-        [Header("Album extraction (Phase 4.7)")]
-        [Tooltip("Extrait les particules d'une surface intacte : surface -> nuage -> vol vers le 4DGS.")]
+        [Header("Album extraction")]
+        [Tooltip("Lift video colours into a stream or a held portrait, then settle at the 4DGS targets.")]
         public bool extractMode;
+        // Calibrated to the current clip's subject in the actor's local space.
+        static readonly Vector3 PortraitPivot = new Vector3(0,1.20f,-.27f);
+        public Vector3 PortraitCenter => target.transform.TransformPoint(PortraitPivot);
+        [NonSerialized] public Vector2 extractOrigin = new Vector2(.5f,.5f);
+        [NonSerialized] public bool holdPortrait;
+        float portraitWeight;
+        public float PortraitWeight => portraitWeight;
         public Vector3 extractGatherPoint;
         [Min(0.05f)] public float extractStagger = 0.32f;
         [Min(0.05f)] public float extractMove = 0.55f;
@@ -277,6 +284,8 @@ namespace SplatFX
         static readonly int kFlightDelay = Shader.PropertyToID("_FlightDelay");
         static readonly int kArcHeight = Shader.PropertyToID("_ArcHeight");
         static readonly int kSwirl = Shader.PropertyToID("_Swirl");
+        static readonly int kPeelOrigin = Shader.PropertyToID("_PeelOrigin");
+        static readonly int kPortrait = Shader.PropertyToID("_Portrait");
         static readonly int kExtractMode = Shader.PropertyToID("_ExtractMode");
         static readonly int kGatherPoint = Shader.PropertyToID("_GatherPoint");
         static readonly int kExtractStagger = Shader.PropertyToID("_ExtractStagger");
@@ -544,6 +553,8 @@ namespace SplatFX
         /// <summary>Vide toutes les particules.</summary>
         public void Clear()
         {
+            holdPortrait = false;
+            portraitWeight = 0;
             _frozenFrame = null;
             TransitionActive = false;
             transitionTime = 0f;
@@ -662,7 +673,20 @@ namespace SplatFX
 
             // Horloge propre de la transition carte -> 4DGS (avance après le spawn).
             if (TransitionActive && simMode == SimMode.CardConverge && !particlesPaused)
-                transitionTime += dt;
+            {
+                if (extractMode && _frozenFrame)
+                {
+                    // Keep simulating at the hold point so the portrait follows the hand.
+                    float stop = extractStagger + .32f;
+                    if (holdPortrait)
+                    {
+                        transitionTime = Mathf.Min(stop,transitionTime+dt);
+                        portraitWeight = Mathf.InverseLerp(.44f,stop,transitionTime);
+                    }
+                    else transitionTime += dt;
+                }
+                else transitionTime += dt;
+            }
 
             if (!particlesPaused) Simulate(dt);
             DrawParticles();
@@ -857,6 +881,8 @@ namespace SplatFX
             _simCs.SetTexture(_kSpawnFromCard, "_Frame", _frozenFrame != null ? _frozenFrame : Texture2D.whiteTexture);
             _simCs.SetVector("_Crop", _frameCrop);
             _simCs.SetMatrix("_Face", _faceToWorld);
+            _simCs.SetMatrix(kPortrait, _lastO2W.inverse);
+            _simCs.SetVector(kPeelOrigin, new Vector4(extractOrigin.x, extractOrigin.y, 0, 0));
             _simCs.SetInt("_Stream", _frozenFrame != null ? 1 : 0);
             _simCs.SetInt(kParticleCapacity, cap);
             _simCs.SetInt(kSpawnCount, n);
@@ -890,6 +916,9 @@ namespace SplatFX
 
             int cap = _particles.count;
             _simCs.SetBuffer(_kSimulate, kParticles, _particles);
+            // For an album launch the card buffer doubles as the per-grain
+            // motion history. Other modes never write it.
+            _simCs.SetBuffer(_kSimulate, kCardSamples, _cardSamples);
             _simCs.SetInt(kParticleCapacity, cap);
             _simCs.SetFloat(kSimDt, dt);
             _simCs.SetInt(kSimMode, (int)simMode);
@@ -906,7 +935,10 @@ namespace SplatFX
             _simCs.SetInt("_Stream", _frozenFrame != null ? 1 : 0);
             _simCs.SetFloat(kParticleSize, particleSize);
             _simCs.SetVector(kCardCenter, _pendingCardCenter);
-            _simCs.SetVector("_Arrival", transform.position + Vector3.up*1.22f);
+            _simCs.SetVector("_Arrival", extractMode
+                ? _lastO2W.MultiplyPoint3x4(PortraitPivot)
+                : transform.position + Vector3.up*1.22f);
+            _simCs.SetVector(kCardNormal, _pendingCardNormal);
             _simCs.SetFloat(kTransitionTime, transitionTime);
             _simCs.SetFloat(kFlightDuration, Mathf.Max(0.05f, flightDuration));
             _simCs.SetFloat(kFlightDelay, Mathf.Max(0f, flightDelay));
@@ -914,6 +946,7 @@ namespace SplatFX
             _simCs.SetFloat(kSwirl, Mathf.Max(0f, swirl));
             _simCs.SetInt(kExtractMode, extractMode ? 1 : 0);
             _simCs.SetVector(kGatherPoint, extractGatherPoint);
+            _simCs.SetFloat("_PortraitWeight", Mathf.SmoothStep(0,1,portraitWeight));
             _simCs.SetFloat(kExtractStagger, Mathf.Max(0.01f, extractStagger));
             _simCs.SetFloat(kExtractMove, Mathf.Max(0.05f, extractMove));
             _simCs.SetFloat(kFlyStart, Mathf.Max(0.05f, flyStart));
@@ -934,6 +967,7 @@ namespace SplatFX
             float pixelScale = cam.pixelWidth * p00 * 0.5f;
 
             _mat.SetBuffer(kParticles, _particles);
+            _mat.SetBuffer(kCardSamples, _cardSamples);
             _mat.renderQueue = extractMode ? 3100 : 3000;
             _mat.SetFloat("_Stream", _frozenFrame != null ? 1 : 0);
             _mat.SetFloat(kExtract, extractMode ? 1f : 0f);
