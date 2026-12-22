@@ -13,7 +13,7 @@ Gaussian Splatting 渲染核心来自 [`com.frenchtouchfactory.ithaca-4dgs`](Pac
   - 演示与说明见 [`Captures_AlbumPortal/README.md`](Captures_AlbumPortal/README.md)。
 - **透视（Passthrough）毛玻璃空间相册**（`Assets/SplatFX/Album/`、`Runtime/SpatialPassthrough.cs`）
   - 相机透明清屏 + URP Alpha 输出，桌面透明背景，在支持透视的运行时可合成真实环境。
-  - **PICO PC 串联 VST 色键模式**：`SpatialAlbum.chromaKeyBackground`（默认开启）与 `chromaKeyColor`（默认洋红 `1,0,1,0`）会在非 Android 平台把相机清屏临时设为色键色，配合 PICO Connect TMP 的 `vstChromaKey` 将背景替换为头显彩色透视；Android 仍走透明 alpha + `SpatialPassthrough`。PICO Connect 参数见 `HANDOFF_PASSTHROUGH_ALBUM.md` 与 `HANDOFF_PASSTHROUGH_VST.md`。
+  - **PICO PC 串联 VST 色键模式**：`SpatialAlbum.chromaKeyBackground`（默认开启）与 `chromaKeyColor`（默认洋红 `1,0,1,0`）会在非 Android 平台把相机清屏临时设为色键色，配合 PICO Connect TMP 的 `vstChromaKey` 将背景替换为头显彩色透视；Android 仍走透明 alpha + `SpatialPassthrough`。PICO Connect 参数见 `HANDOFF_PASSTHROUGH_ALBUM.md` 与 `HANDOFF_PASSTHROUGH_VST.md`；换机器部署让 agent 读 `AGENT_PASSTHROUGH_SETUP.md`；手部房间内洋红剪影见 `HANDOFF_CHROMA_HANDS.md`。
   - `SplatFXPassthroughProbe` 可离屏渲染四阶段 RGBA 截图与 alpha 统计报告（`Captures_Passthrough/`）。
 - **4DGS 视觉实验**：时变高斯、粒子桥接、位置场、径向揭示、形变等（`Assets/SplatFX/Shaders/`、`Runtime/`、`Scenes/SplatFX_*`）。
 - **XR 交互**：OpenXR / XR Interaction Toolkit，手柄、手势与桌面键鼠两套操作；含 PICO 4 Ultra / Quest 桌面与真机接入说明。

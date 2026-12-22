@@ -1,5 +1,7 @@
 # PICO PC 串联彩透 · VST 色键模式（2026-12-22）
 
+> 换机器测试请先读 `AGENT_PASSTHROUGH_SETUP.md`：面向 agent 的本机探测、硬件分档、配置与验证清单。
+
 配合 `ITHACA_SpatialAlbum.unity`（Build Settings 首场景）使用。目标是 PC 端 D3D12/Unity 渲染 + PICO Connect USB 串联 + 彩色透视背景 + 空中毛玻璃空间相册。
 
 ## 已实测结论
