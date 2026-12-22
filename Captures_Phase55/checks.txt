@@ -1,0 +1,19 @@
+PASS room freezes before an actor exists
+PASS empty room rewinds
+PASS release holds
+PASS empty room resumes
+PASS eye pinch starts portrait extraction
+PASS actor live
+PASS fist stops immediately
+PASS holding steady locks pose
+PASS drag left rewinds past loop seam
+PASS drag right advances across starting point
+PASS release at scrubbed pose
+PASS second grip and release resumes
+PASS actor follows room seconds through reverse and forward
+PASS other hand freezes visible album video
+PASS video seeks by same delta 0.349784395871609 expected 0.360193789010487
+PASS lost hand stays paused
+PASS second drag starts at last pose
+PASS resume room and video
+PASS reset

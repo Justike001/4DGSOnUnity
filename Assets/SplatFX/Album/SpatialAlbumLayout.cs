@@ -29,7 +29,9 @@ namespace SplatFX
             public VideoPlayer player;
             public Vector4 crop=new Vector4(0,0,1,1);
             public float aspect;
-            public bool ready,paused,release;
+            public bool ready,paused,release,pendingSeek;
+            public double timeAtGrip,requestTime;
+            public float seekCooldown;
             public Vector2 size;
         }
         readonly List<Card> cards=new List<Card>();
@@ -282,7 +284,7 @@ namespace SplatFX
                 double duration=Player.clip.length;
                 if(Index==0 && previewSeconds>.05f)duration=System.Math.Min(duration,previewSeconds);
                 float playhead=seekPreview>=0?seekPreview:Mathf.Clamp01((float)(Player.time/System.Math.Max(.01,duration)));
-                tray.mat.SetVector("_Film",new Vector4(playhead,Paused?1:0,hover==Scrub?1:0,over));
+                tray.mat.SetVector("_Film",new Vector4(playhead,Paused || TimePaused?1:0,hover==Scrub?1:0,over));
             }
             overview.hot=Mathf.Lerp(overview.hot,hover==Overview?1:0,k);
             float gripY=Mathf.Lerp(Mathf.Lerp(-.808f,-1.001f,show),-.65f,grid);
@@ -326,7 +328,7 @@ namespace SplatFX
                 bool current=i==Index;
                 if(c.player && c.ready)
                 {
-                    bool play=current && !c.paused && grid<.5f;
+                    bool play=current && !TimePaused && !c.paused && grid<.5f;
                     if(!play && c.player.isPlaying)c.player.Pause();
                     else if(play && !c.player.isPlaying && c.player.isPrepared)c.player.Play();
                     if(play && i==0 && previewSeconds>.05f && c.player.isPlaying && c.player.time>=previewSeconds)

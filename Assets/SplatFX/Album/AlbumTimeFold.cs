@@ -1,133 +1,290 @@
-using GaussianSplatting4D.Runtime;
+using System;
+using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.RenderGraphModule;
 using UnityEngine.Rendering.RenderGraphModule.Util;
+using Sample = SplatFX.DormHandInput.Sample;
 
 namespace SplatFX
 {
     public sealed partial class SpatialAlbum
     {
-        AlbumTimeFold timeFold;
-        void Awake()
+        [Header("Room timeline")]
+        [Tooltip("How much scene time to travel per metre of fist movement.")]
+        [Range(2,20)] public float secondsPerMetre=8;
+        [Range(.01f,.055f)] public float gripDeadZone=.022f;
+        public double SceneSeconds { get; private set; }
+        public bool TimePaused { get; private set; }
+        public bool HoldingTime => timeHand!=0;
+        public double TimeOffset => SceneSeconds-grabSeconds;
+
+        // Capture each clock at its own phase. Every track then receives the
+        // same delta in seconds; a two-second loop never stretches to a movie.
+        struct Track
         {
-            timeFold=gameObject.AddComponent<AlbumTimeFold>();
-            timeFold.album=this;
+            public SplatTemporalActor actor;
+            public float at;
+            public bool playing;
+        }
+        readonly List<Track> tracks=new List<Track>();
+        int timeHand;
+        bool wasPaused, movedTime, usingController;
+        double grabSeconds;
+        float openAge, missingAge, handFilter, gripAge, cooldown;
+        Vector3 gripOrigin, gripAxis;
+        Quaternion railRotation;
+        float railDistance, railX, railY, railOpacity, direction, holdAfter, freezeMix;
+        Vector3 railAnchor;
+        Surface rail;
+        Material airborne, lightVeil;
+        TextMeshPro counter;
+        int previousStamp=int.MinValue;
+        static readonly int Clock=Shader.PropertyToID("_Clock");
+        static readonly int Pull=Shader.PropertyToID("_Pull");
+
+        void BuildTimeline()
+        {
+            rail=MakeUnder(transform,"Time thread",Resources.Load<Shader>("DormTimeRibbon"),3940);
+            rail.t.gameObject.SetActive(false);
+            counter=new GameObject("Scene time").AddComponent<TextMeshPro>();
+            counter.transform.SetParent(rail.t,false);
+            counter.font=Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+            counter.fontSize=1;
+            counter.alignment=TextAlignmentOptions.Center;
+            counter.textWrappingMode=TextWrappingModes.NoWrap;
+            counter.rectTransform.sizeDelta=new Vector2(2,.18f);
+            counter.richText=false;
+            counter.fontMaterial.renderQueue=3950;
+            counter.fontMaterial.SetFloat("_ZTestMode",8);
+            airborne=new Material(Resources.Load<Shader>("DormTimeDust"));
+            lightVeil=new Material(Resources.Load<Shader>("DormTimeLight"));
+            grading=new TimeGrade(lightVeil);
+            materials.Add(airborne);
+            materials.Add(lightVeil);
         }
 
-        void SendTimeWave(DormHandInput.Sample hand)
+        void ResetTimeline()
         {
-            if(!hand.valid || !ActorLive || timeFold.InFlight)return;
-            // XR Hands and controllers report tracking-space poses. Sample
-            // once at the accepted gesture, not at the next rendered frame.
-            timeFold.Launch(eye.parent.TransformPoint(hand.palm));
+            if(TimePaused)ResumeScene();
+            timeHand=0;
+            SceneSeconds=grabSeconds=0;
+            previousStamp=int.MinValue;
+            holdAfter=railOpacity=freezeMix=direction=cooldown=0;
+            foreach(var c in cards){c.pendingSeek=false;c.seekCooldown=0;}
+            rail?.t.gameObject.SetActive(false);
         }
-    }
 
-    [DisallowMultipleComponent, DefaultExecutionOrder(120)]
-    public sealed class AlbumTimeFold : MonoBehaviour
-    {
-        internal SpatialAlbum album;
-        const int Samples=16384;
-        const float StopSeconds=1.08f, ResumeSeconds=.49f;
-        SplatFXMemoryCardSequence sequence;
-        ComputeShader wave;
-        Material dust, ripple;
-        Camera viewer;
-        static readonly Vector3 Chest=new Vector3(0,1.34f,-.27f);
-        public bool InFlight {get; private set;}
-        public Vector3 Origin {get; private set;}
-        public Vector3 Destination => sequence.targetRenderer.transform.TransformPoint(Chest);
-        bool releasing;
-        int exposures;
-        Vector3 drift;
-        GlassPass glass;
-        float flight,duration;
-        static readonly int OriginID=Shader.PropertyToID("_Origin");
-        static readonly int ChestID=Shader.PropertyToID("_Chest");
-        static readonly int TravelID=Shader.PropertyToID("_Travel");
-        GraphicsBuffer samples;
-        int captureKernel, waveKernel;
-        bool listening;
-        float phase;
-        static readonly int Marks=Shader.PropertyToID("_TimeMarks");
-        static readonly int Pulse=Shader.PropertyToID("_TimePulse");
-        static readonly int ToWorld=Shader.PropertyToID("_TimeToWorld");
-        static readonly int View=Shader.PropertyToID("_SplatViewData");
-        static readonly int Positions=Shader.PropertyToID("_SplatPosDisplaced");
-        static readonly int Count=Shader.PropertyToID("_FXSplatCount");
-
-        void Start()
+        void PauseScene()
         {
-            sequence=album.memory.GetComponent<SplatFXMemoryCardSequence>();
-            viewer=album.memory.head.GetComponent<Camera>();
-            var pulseShader=Resources.Load<Shader>("AlbumFistWave");
-            if(pulseShader && pulseShader.isSupported)
+            if(TimePaused)return;
+            TimePaused=true;
+            tracks.Clear();
+            foreach(var actor in FindObjectsByType<SplatTemporalActor>(FindObjectsSortMode.None))
             {
-                ripple=new Material(pulseShader){hideFlags=HideFlags.HideAndDontSave};
-                glass=new GlassPass(ripple);
+                if(!actor.isActiveAndEnabled || actor.gameObject.scene!=gameObject.scene)continue;
+                if(actor==seq.actor && !ActorLive)continue;
+                tracks.Add(new Track{actor=actor,at=actor.time,playing=actor.playing});
+                actor.Pause();
             }
-            wave=Resources.Load<ComputeShader>("AlbumTimeFold");
-            var shader=Resources.Load<Shader>("AlbumTimeDust");
-            if(!sequence || !wave || !shader || !shader.isSupported || !SystemInfo.supportsComputeShaders)
+            actorPaused=ActorLive;
+            foreach(var c in cards)
+                if(c.player && c.player.isPlaying)c.player.Pause();
+        }
+
+        void ResumeScene()
+        {
+            foreach(var t in tracks)
+                if(t.actor && t.playing && (t.actor!=seq.actor || ActorLive))t.actor.Play();
+            tracks.Clear();
+            TimePaused=false;
+            actorPaused=false;
+            holdAfter=0;
+        }
+
+        void GrabTime(int side,Sample hand)
+        {
+            wasPaused=TimePaused;
+            PauseScene();
+            for(int i=0;i<tracks.Count;i++)
             {
-                wave=null;
+                var track=tracks[i];
+                if(track.actor)track.at=track.actor.time;
+                tracks[i]=track;
+            }
+            timeHand=side;
+            usingController=hand.controller;
+            grabSeconds=SceneSeconds;
+            movedTime=false;
+            gripAge=openAge=missingAge=handFilter=direction=0;
+            gripOrigin=hand.palm;
+            Vector3 initialPalm=eye.parent.TransformPoint(gripOrigin);
+            railRotation=Quaternion.LookRotation(eye.forward,Vector3.up);
+            gripAxis=eye.parent.InverseTransformDirection(railRotation*Vector3.right).normalized;
+            var local=Quaternion.Inverse(railRotation)*(initialPalm-eye.position);
+            railDistance=Mathf.Clamp(local.z+.14f,.52f,.95f);
+            railAnchor=eye.position+railRotation*Vector3.forward*railDistance;
+            railX=Mathf.Clamp(local.x,-.34f*railDistance,.34f*railDistance);
+            railY=Mathf.Clamp(local.y+.095f,-.38f*railDistance,-.09f*railDistance);
+            foreach(var c in cards)if(c.player)c.timeAtGrip=c.pendingSeek?c.requestTime:Math.Max(0,c.player.time);
+            ClearFocus();
+            pageHand=0;
+            leftPointer.Hide();
+            rightPointer.Hide();
+        }
+
+        void ReleaseTime(bool lost)
+        {
+            timeHand=0;
+            cooldown=.22f;
+            direction=0;
+            holdAfter=.55f;
+            handFilter=movedTime?handFilter:0;
+            if(wasPaused && !movedTime && !lost)ResumeScene();
+        }
+
+        // The player decodes asynchronously. Coalesce rapid hand changes and
+        // always deliver the final sample, even after opening the hand.
+        void PumpVideoSeek(Card c,float dt)
+        {
+            if(!c.player || !c.pendingSeek || !c.player.isPrepared || !c.player.canSetTime)return;
+            c.seekCooldown-=dt;
+            if(c.seekCooldown>0)return;
+            c.pendingSeek=false;
+            c.seekCooldown=.07f;
+            c.player.time=c.requestTime;
+        }
+
+        void SetMoment(float seconds)
+        {
+            SceneSeconds=grabSeconds+seconds;
+            foreach(var t in tracks)
+            {
+                if(!t.actor || !t.playing)continue;
+                float sign=t.actor.reverse?-1:1;
+                float phase=t.at+seconds*t.actor.NormalizedRate*t.actor.speed*sign;
+                t.actor.SetTime(t.actor.loopMode==SplatTemporalActor.LoopMode.Loop?
+                    Mathf.Repeat(phase,1):Mathf.Clamp01(phase));
+            }
+            foreach(var c in cards)
+            {
+                if(!c.player || !c.ready || c.paused)continue;
+                double length=c.player.clip.length;
+                if(c==cards[0] && previewSeconds>.05f)length=Math.Min(length,previewSeconds);
+                if(length<=.05)continue;
+                double pos=c.timeAtGrip+seconds;
+                c.requestTime=Math.Min(length-.035,pos-Math.Floor(pos/length)*length);
+                c.pendingSeek=true;
+            }
+        }
+
+        void PullTime(Sample hand,float dt)
+        {
+            gripAge+=dt;
+            if(!hand.valid || hand.controller!=usingController)
+            {
+                missingAge+=dt;
+                if(missingAge>.16f)ReleaseTime(true);
                 return;
             }
-            captureKernel=wave.FindKernel("Capture");
-            waveKernel=wave.FindKernel("Ripple");
-            dust=new Material(shader){hideFlags=HideFlags.HideAndDontSave};
-        }
-
-        internal void Launch(Vector3 origin)
-        {
-            if(InFlight || !sequence || !sequence.targetRenderer)return;
-            Origin=origin;
-            releasing=album.ActorPaused;
-            float distance=Vector3.Distance(Origin,Destination);
-            duration=Mathf.Clamp(.16f+distance*.068f,.19f,.43f)*(releasing?.84f:1);
-            if(!releasing)
+            missingAge=0;
+            if(!hand.fist)
             {
-                exposures=0;
-                var side=Vector3.ProjectOnPlane(viewer.transform.right,Vector3.up).normalized;
-                float sign=Vector3.Dot(origin-viewer.transform.position,side)<0 && !album.AlbumOpen?-1:1;
-                drift=side*sign+Vector3.ProjectOnPlane(viewer.transform.forward,Vector3.up).normalized*.09f;
-            }
-            flight=0;
-            InFlight=true;
-        }
-
-        internal void Advance(float dt)
-        {
-            if(!InFlight)return;
-            if(!album.ActorLive || !sequence.targetRenderer || album.ActorPaused!=releasing)
-            {
-                InFlight=false;
+                openAge+=dt;
+                if(openAge>=.085f)ReleaseTime(false);
                 return;
             }
-            flight=Mathf.Min(1,flight+dt/duration);
-            if(flight<1)return;
-            InFlight=false;
-            album.ToggleActorPause();
+            openAge=0;
+            float dx=Vector3.Dot(hand.palm-gripOrigin,gripAxis);
+            float prior=handFilter;
+            if(Mathf.Abs(dx-handFilter)>.26f){ReleaseTime(true);return;}
+            handFilter=Mathf.Lerp(handFilter,dx,1-Mathf.Exp(-32*dt));
+            float vel=(handFilter-prior)/dt;
+            direction=Mathf.Lerp(direction,Mathf.Clamp(vel*4,-1,1),1-Mathf.Exp(-19*dt));
+            if(Mathf.Abs(handFilter)>gripDeadZone)movedTime=true;
+            if(!movedTime)return;
+            float seconds=Mathf.Sign(handFilter)*Mathf.Max(0,Mathf.Abs(handFilter)-gripDeadZone)*secondsPerMetre;
+            // Ignore sub-frame tremor at rest, including after a long pull.
+            if(Math.Abs(TimeOffset-seconds)>.011 || (seconds==0 && TimeOffset!=0))SetMoment(seconds);
         }
 
-        // Sample the already composited splats. Keep the real camera target,
-        // including its MSAA, alpha and stereo layout, intact outside the lens.
-        sealed class GlassPass : ScriptableRenderPass
+        bool StepTime(Sample l,Sample r,bool fist,bool fromLeft,float dt)
         {
-            readonly Material material;
-            public GlassPass(Material mat)
+            cooldown=Mathf.Max(0,cooldown-dt);
+            holdAfter=Mathf.Max(0,holdAfter-dt);
+            if(HoldingTime)PullTime(timeHand<0?l:r,dt);
+            else if(fist && cooldown==0)GrabTime(fromLeft?-1:1,fromLeft?l:r);
+            if(!TimePaused && (inside || ActorLive))SceneSeconds+=dt;
+            for(int i=0;i<cards.Count;i++)PumpVideoSeek(cards[i],dt);
+            freezeMix=Mathf.Lerp(freezeMix,TimePaused?1:0,1-Mathf.Exp(-8*dt));
+            railOpacity=Mathf.MoveTowards(railOpacity,HoldingTime || holdAfter>0?1:0,dt*(HoldingTime?7:4));
+            if(railOpacity>0)PlaceThread();
+            else rail.t.gameObject.SetActive(false);
+            return HoldingTime || cooldown>0;
+        }
+
+        void PlaceThread()
+        {
+            rail.t.gameObject.SetActive(true);
+            float d=railDistance;
+            float x=Mathf.Clamp(railX+handFilter,-.57f*d,.57f*d);
+            var centre=railAnchor+railRotation*new Vector3(x,railY,0);
+            rail.t.SetPositionAndRotation(centre,railRotation);
+            rail.t.localScale=new Vector3(1.72f*d,.29f*d,1);
+            float fade=Mathf.SmoothStep(0,1,railOpacity);
+            rail.mat.SetVector(Clock,new Vector4((float)(SceneSeconds%60),direction,fade,HoldingTime?1:0));
+            rail.mat.SetVector(Pull,new Vector4((float)TimeOffset,handFilter/d,gripAge,0));
+            int stamp=(int)Math.Round(SceneSeconds*100);
+            if(stamp!=previousStamp)
             {
-                material=mat;
+                previousStamp=stamp;
+                int n=Math.Abs(stamp);
+                counter.text=$"{(stamp<0?"-":"")}{n/6000%100:00}:{n/100%60:00}.{n%100:00}";
+            }
+            counter.transform.localScale=new Vector3(.275f/1.72f,.275f/.29f,1);
+            counter.transform.localPosition=new Vector3(0,.219f,-.001f);
+            counter.color=new Color(.97f,.99f,1,fade);
+        }
+
+        void LateUpdate()
+        {
+            if(!cam || !airborne || !inside)return;
+            Vector4 state=new Vector4((float)SceneSeconds,freezeMix,direction,railOpacity);
+            var centre=safety.spawnPosition+forward*2.55f+Vector3.up*1.32f;
+            var rp=new RenderParams(airborne)
+            {
+                worldBounds=new Bounds(centre,Vector3.one*11),camera=cam,
+                receiveShadows=false,shadowCastingMode=ShadowCastingMode.Off
+            };
+            airborne.SetVector(Clock,state);
+            airborne.SetMatrix("_Room",Matrix4x4.TRS(centre,orientation,Vector3.one));
+            Graphics.RenderPrimitives(rp,MeshTopology.Triangles,6,1700);
+            lightVeil.SetVector(Clock,state);
+            lightVeil.SetVector(Pull,new Vector4(railX/Mathf.Max(.3f,railDistance),railY/Mathf.Max(.3f,railDistance),gripAge,0));
+        }
+
+        TimeGrade grading;
+        void OnEnable()=>RenderPipelineManager.beginCameraRendering+=DrawTimeGrade;
+        void DrawTimeGrade(ScriptableRenderContext _,Camera viewer)
+        {
+            if(cam!=viewer || !inside || grading==null || freezeMix<.004f)return;
+            if(cam.TryGetComponent<UniversalAdditionalCameraData>(out var data))
+                data.scriptableRenderer.EnqueuePass(grading);
+        }
+
+        // The colour pass changes only the virtual room. Camera poses, input
+        // and the UI keep their own clock, including while rewinding.
+        sealed class TimeGrade : ScriptableRenderPass
+        {
+            readonly Material grade;
+            public TimeGrade(Material mat)
+            {
+                grade=mat;
                 renderPassEvent=RenderPassEvent.AfterRenderingTransparents;
                 requiresIntermediateTexture=true;
             }
-
-            static readonly int Silhouettes=Shader.PropertyToID("_AlbumExposures");
-            public Material ink;
-            public int layers;
-            sealed class Data { public Material mat; public TextureHandle copy; public int instances; }
 
             public override void RecordRenderGraph(RenderGraph graph,ContextContainer context)
             {
@@ -135,138 +292,18 @@ namespace SplatFX
                 if(resources.isActiveTargetBackBuffer)return;
                 var color=resources.activeColorTexture;
                 var desc=graph.GetTextureDesc(color);
-                desc.name="Time refraction source";
+                desc.name="Room time";
                 desc.msaaSamples=MSAASamples.None;
                 desc.bindTextureMS=false;
                 desc.clearBuffer=false;
-                desc.width=Mathf.Max(1,desc.width/2);
-                desc.height=Mathf.Max(1,desc.height/2);
-                var copy=graph.CreateTexture(desc);
-                graph.AddBlitPass(color,copy,Vector2.one,Vector2.zero,passName:"Album glass copy");
-                // RGB contains independent coverage, not final colour. Each
-                // point deposits only into the channel of its captured pose.
-                desc.name="Three exposures";
-                desc.clearBuffer=true;
-                desc.clearColor=Color.clear;
-                desc.colorFormat=UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm;
-                var mask=graph.CreateTexture(desc);
-                using(var exposure=graph.AddRasterRenderPass<Data>("Pose coverage",out var poses))
-                {
-                    poses.mat=ink;
-                    poses.instances=layers*Samples;
-                    exposure.SetRenderAttachment(mask,0);
-                    exposure.SetGlobalTextureAfterPass(mask,Silhouettes);
-                    exposure.SetRenderFunc(static (Data d,RasterGraphContext ctx)=>{
-                        if(d.instances>0)ctx.cmd.DrawProcedural(Matrix4x4.identity,d.mat,0,
-                            MeshTopology.Triangles,6,d.instances);
-                    });
-                }
-                using var pass=graph.AddRasterRenderPass<Data>("Album glass",out var data);
-                data.mat=material;
-                data.copy=copy;
-                pass.UseTexture(copy);
-                pass.UseTexture(mask);
-                pass.SetRenderAttachment(color,0,AccessFlags.ReadWrite);
-                pass.SetRenderFunc(static (Data d,RasterGraphContext ctx)=>
-                    Blitter.BlitTexture(ctx.cmd,d.copy,new Vector4(1,1,0,0),d.mat,0));
+                var target=graph.CreateTexture(desc);
+                graph.AddBlitPass(new RenderGraphUtils.BlitMaterialParameters(color,target,grade,0),"Room time grade");
+                // Overlay cameras consume the original stack attachment.
+                // Swapping the handle alone loses the grade on that path.
+                if(context.Get<UniversalCameraData>().resolveFinalTarget)
+                    resources.cameraColor=target;
+                else graph.AddBlitPass(target,color,Vector2.one,Vector2.zero,passName:"Room time to stack");
             }
-        }
-
-        void OnEnable()=>RenderPipelineManager.beginCameraRendering+=BeforeCamera;
-        void BeforeCamera(ScriptableRenderContext context,Camera cam)
-        {
-            if(cam!=viewer || !ripple || !album || !album.ActorLive)return;
-            if(!InFlight && (phase<=0 || phase>=.9f))return;
-            if(Vector3.Dot(viewer.transform.forward,Destination-viewer.transform.position)<.15f)return;
-            glass.ink=dust;
-            glass.layers=!InFlight && dust && phase>0?exposures:0;
-            if(!cam.TryGetComponent<UniversalAdditionalCameraData>(out var data))return;
-            ripple.SetVector(OriginID,Origin);
-            ripple.SetVector(ChestID,Destination);
-            ripple.SetVector(TravelID,new Vector4(flight,releasing?1:0,phase,InFlight?1:0));
-            data.scriptableRenderer.EnqueuePass(glass);
-        }
-
-        void Listen(bool on)
-        {
-            if(listening==on)return;
-            if(on)SplatFXHook.afterViewData4D+=AfterView;
-            else SplatFXHook.afterViewData4D-=AfterView;
-            listening=on;
-        }
-
-        void LateUpdate()
-        {
-            if(!album || !album.isActiveAndEnabled || !album.ActorLive || !sequence.targetRenderer)
-            {
-                Cancel();
-                return;
-            }
-            if(!dust || !viewer)return;
-            bool pause=album.ActorPaused;
-            bool recording=InFlight && !releasing;
-            if(!pause && !recording && phase<=0){Listen(false);return;}
-            if(samples==null)
-            {
-                samples=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Samples*3,16);
-                dust.SetBuffer(Marks,samples);
-            }
-            phase=Mathf.MoveTowards(phase,pause?1:0,
-                Mathf.Min(Time.unscaledDeltaTime,.05f)/(pause?StopSeconds:ResumeSeconds));
-            Listen(recording || (phase>0 && phase<.68f));
-            if(phase<=0 || exposures==0)return;
-            var t=sequence.targetRenderer.transform;
-            dust.SetVector("_Drift",new Vector4(drift.x,drift.y,drift.z,pause?0:1));
-            dust.SetFloat(Pulse,phase);
-            dust.SetMatrix(ToWorld,t.localToWorldMatrix);
-        }
-
-        void AfterView(CommandBuffer cmd,Gaussian4DSplatRenderer renderer,
-            GraphicsBuffer view,GraphicsBuffer displaced,int count)
-        {
-            if(!sequence || renderer!=sequence.targetRenderer || view==null || displaced==null)return;
-            count=Mathf.Min(count,Mathf.Min(view.count,displaced.count));
-            if(count<=0)return;
-            cmd.SetComputeIntParam(wave,Count,count);
-            // Take actual poses only during the incoming gesture. No extra
-            // 4DGS renderers and no persistent per-frame history or readback.
-            if(!releasing && exposures<3 && (flight>=exposures*.39f || album.ActorPaused))
-            {
-                cmd.SetComputeIntParam(wave,"_Offset",exposures*Samples);
-                cmd.SetComputeBufferParam(wave,captureKernel,View,view);
-                cmd.SetComputeBufferParam(wave,captureKernel,Positions,displaced);
-                cmd.SetComputeBufferParam(wave,captureKernel,Marks,samples);
-                cmd.DispatchCompute(wave,captureKernel,Samples/128,1,1);
-                exposures++;
-            }
-            if(phase<=0 || phase>=.68f)return;
-            cmd.SetComputeFloatParam(wave,Pulse,phase);
-            cmd.SetComputeBufferParam(wave,waveKernel,View,view);
-            cmd.SetComputeBufferParam(wave,waveKernel,Positions,displaced);
-            cmd.DispatchCompute(wave,waveKernel,(count+127)/128,1,1);
-        }
-
-        internal void Cancel()
-        {
-            InFlight=false;
-            Listen(false);
-            phase=0;
-            exposures=0;
-            releasing=false;
-        }
-
-        void OnDisable()
-        {
-            RenderPipelineManager.beginCameraRendering-=BeforeCamera;
-            Cancel();
-            samples?.Dispose();
-            samples=null;
-        }
-
-        void OnDestroy()
-        {
-            if(dust)Destroy(dust);
-            if(ripple)Destroy(ripple);
         }
     }
 }

@@ -312,6 +312,7 @@ namespace SplatFX
             root=new GameObject("Gallery").transform;
             root.SetParent(transform,false);
             BuildGallery();
+            BuildTimeline();
             if(Count==0){Debug.LogError("Empty spatial album"); enabled=false;return;}
             memory.title.gameObject.SetActive(false);
             memory.hint.gameObject.SetActive(false);
@@ -337,7 +338,7 @@ namespace SplatFX
         public void Restart()
         {
             ApplyBackground();
-            timeFold.Cancel();
+            ResetTimeline();
             ResetGaze();
             leftPointer.Hide();rightPointer.Hide();
             memory.enabled=false;
@@ -493,6 +494,7 @@ namespace SplatFX
         public void TogglePlayback()
         {
             if((stage!=Stage.Watch && stage!=Stage.Browse) || !Player || !Ready)return;
+            if(TimePaused){ResumeScene();return;}
             Focused.paused=!Focused.paused;
             if(Paused)Player.Pause();else Player.Play();
         }
@@ -501,6 +503,7 @@ namespace SplatFX
         {
             if(!inside && ActorLive)
             {
+                if(TimePaused)ResumeScene();
                 seq.ResetToIdle();
                 seq.targetRenderer.enabled=false;
                 actorPaused=false;
@@ -612,6 +615,7 @@ namespace SplatFX
 
         void BeginRelease()
         {
+            if(TimePaused)ResumeScene();
             var c=Focused;
             if(c==null || c.player==null)return;
             // The album stays exactly where it is. Only light is pulled off the
@@ -670,8 +674,7 @@ namespace SplatFX
         {
             if(seq==null || seq.actor==null || seq.phase!=SplatFXMemoryCardSequence.Phase.Revealed)return;
             if(stage==Stage.Transforming)return;
-            seq.actor.TogglePlay();
-            actorPaused=!seq.actor.playing;
+            if(TimePaused)ResumeScene();else PauseScene();
         }
 
         void Update()
@@ -680,8 +683,8 @@ namespace SplatFX
             var kb=Keyboard.current;
             if(kb!=null && kb.homeKey.wasPressedThisFrame){Restart();return;}
             input.Poll(out var l,out var r);
-            if((stage==Stage.Watch || stage==Stage.Browse) && opening>.2f)ReadBrowse(kb);
-            else if(stage==Stage.Room || stage==Stage.Revealed)ReadRoom(kb);
+            if(!HoldingTime && (stage==Stage.Watch || stage==Stage.Browse) && opening>.2f)ReadBrowse(kb);
+            else if(!HoldingTime && (stage==Stage.Room || stage==Stage.Revealed))ReadRoom(kb);
             bool press=kb!=null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame);
             if(press && (stage==Stage.Browse || stage==Stage.Watch))heldKey=true;
             if(kb==null || (!kb.spaceKey.isPressed && !kb.enterKey.isPressed))heldKey=false;
@@ -795,17 +798,21 @@ namespace SplatFX
             elapsed+=dt;
             swipeCool=Mathf.Max(0,swipeCool-dt);
             if(stage==Stage.Collect || stage==Stage.Transforming)Steer(l,r,dt);
-            timeFold.Advance(dt);
             bool hands=l.valid || r.valid;
             bool fromLeft=left.fistDown;
             bool fist=fromLeft || right.fistDown;
+            bool timelineReady=(inside || ActorLive) && stage!=Stage.Transforming;
+            if(StepTime(l,r,timelineReady && fist,fromLeft,dt))
+            {
+                previous=eye.position;
+                return;
+            }
             if(stage==Stage.Watch)
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
                 if(elapsed<.22f)Place();
                 if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
                 BrowseHands(l,r,dt,gaze);
-                if(fist && ActorLive)SendTimeWave(fromLeft?l:r);
                 if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
                 if(stage==Stage.Watch)Layout(dt);
             }
@@ -816,7 +823,6 @@ namespace SplatFX
                 BrowseHands(l,r,dt,gaze);
                 if(stage==Stage.Browse)
                 {
-                    if(fist && ActorLive)SendTimeWave(fromLeft?l:r);
                     if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
                     if(stage==Stage.Browse)Layout(dt);
                 }
@@ -917,8 +923,7 @@ namespace SplatFX
                 }
                 else
                 {
-                    if(fist)SendTimeWave(fromLeft?l:r);
-                    else if(press && !timeFold.InFlight)ToggleActorPause();
+                    if(press)ToggleActorPause();
                 }
             }
             if(stage!=Stage.Watch && stage!=Stage.Browse && filtered)ClearFocus();
@@ -932,7 +937,8 @@ namespace SplatFX
 
         void OnDisable()
         {
-            if(timeFold)timeFold.Cancel();
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering-=DrawTimeGrade;
+            ResetTimeline();
             ResetGaze();
             leftPointer?.Hide();
             rightPointer?.Hide();
