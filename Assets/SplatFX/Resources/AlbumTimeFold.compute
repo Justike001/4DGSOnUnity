@@ -11,7 +11,7 @@ struct Mark { float3 local; uint rgb; };
 RWStructuredBuffer<ViewData> _SplatViewData;
 StructuredBuffer<float3> _SplatPosDisplaced;
 RWStructuredBuffer<Mark> _TimeMarks;
-uint _FXSplatCount;
+uint _FXSplatCount, _Offset;
 float _TimePulse;
 
 float3 unpackColor(uint2 c)
@@ -23,16 +23,22 @@ float3 unpackColor(uint2 c)
 [numthreads(128,1,1)]
 void Capture(uint3 id:SV_DispatchThreadID)
 {
-    uint index=(id.x*2654435761u)%_FXSplatCount;
-    ViewData v=_SplatViewData[index];
+    uint index=((id.x+_Offset)*2654435761u)%_FXSplatCount;
     Mark m=(Mark)0;
-    if(v.pos.w>0 && f16tof32(v.color.y&65535)>.025)
+    // Bounded rejection sampling skips gaussians outside their time window.
+    [loop] for(uint j=0;j<36;j++)
     {
-        m.local=_SplatPosDisplaced[index];
-        uint3 rgb=(uint3)round(saturate(unpackColor(v.color))*255);
-        m.rgb=0xff000000u|(rgb.x<<16)|(rgb.y<<8)|rgb.z;
+        ViewData v=_SplatViewData[index];
+        if(v.pos.w>0 && f16tof32(v.color.y&65535)>.055)
+        {
+            m.local=_SplatPosDisplaced[index];
+            uint3 rgb=(uint3)round(saturate(unpackColor(v.color))*255);
+            m.rgb=0xff000000u|(rgb.x<<16)|(rgb.y<<8)|rgb.z;
+            break;
+        }
+        index=(index+48611u)%_FXSplatCount;
     }
-    _TimeMarks[id.x]=m;
+    _TimeMarks[_Offset+id.x]=m;
 }
 
 // A narrow double caustic over the live Gaussian surface. Never write the
@@ -44,17 +50,14 @@ void Ripple(uint3 id:SV_DispatchThreadID)
     ViewData v=_SplatViewData[id.x];
     if(v.pos.w<=0)return;
     float3 p=_SplatPosDisplaced[id.x]-float3(0,1.34,-.27);
-    float d=length(p*float3(1,.88,1))-.09*p.x;
-    float front=1.48*(1-pow(saturate(1-_TimePulse),1.48))-.07;
-    float x=d-front;
-    if(abs(x)>.29)return;
-    float power=smoothstep(0,.12,_TimePulse)*(1-smoothstep(.70,.96,_TimePulse));
-    power*=1-.67*smoothstep(.16,.31,p.y)*(1-smoothstep(.40,.54,p.y));
-    float core=exp2(-1700*x*x)+.38*exp2(-3300*(x+.071)*(x+.071));
-    float veil=exp2(-65*x*x);
+    float d=length(p*float3(1,.88,1))+.14*p.x;
+    float x=d-2.65*_TimePulse+.065;
+    if(abs(x)>.25)return;
+    float power=smoothstep(0,.07,_TimePulse)*(1-smoothstep(.46,.63,_TimePulse));
+    power*=1-.85*smoothstep(.11,.25,p.y)*(1-smoothstep(.40,.54,p.y));
     float3 rgb=unpackColor(v.color);
-    rgb=lerp(rgb,float3(.81,.93,1),saturate((.58*core+.21*veil)*power));
-    rgb+=float3(.05,.08,.11)*core*power;
+    float3 skim=lerp(rgb,float3(.86,.93,1),.48);
+    rgb=lerp(rgb,skim,power*(.36*exp2(-85*x*x)+.61*exp2(-2400*x*x)));
     _SplatViewData[id.x].color=uint2((f32tof16(rgb.r)<<16)|f32tof16(rgb.g),
         (f32tof16(rgb.b)<<16)|(v.color.y&65535u));
 }

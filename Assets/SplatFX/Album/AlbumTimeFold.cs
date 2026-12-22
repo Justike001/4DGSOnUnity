@@ -1,6 +1,9 @@
 using GaussianSplatting4D.Runtime;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.RenderGraphModule;
+using UnityEngine.Rendering.RenderGraphModule.Util;
 
 namespace SplatFX
 {
@@ -27,7 +30,7 @@ namespace SplatFX
     {
         internal SpatialAlbum album;
         const int Samples=16384;
-        const float StopSeconds=.88f, ResumeSeconds=.56f;
+        const float StopSeconds=1.08f, ResumeSeconds=.49f;
         SplatFXMemoryCardSequence sequence;
         ComputeShader wave;
         Material dust, ripple;
@@ -36,14 +39,17 @@ namespace SplatFX
         public bool InFlight {get; private set;}
         public Vector3 Origin {get; private set;}
         public Vector3 Destination => sequence.targetRenderer.transform.TransformPoint(Chest);
-        bool releasing,impact,wasPaused;
+        bool releasing;
+        int exposures;
+        Vector3 drift;
+        GlassPass glass;
         float flight,duration;
         static readonly int OriginID=Shader.PropertyToID("_Origin");
         static readonly int ChestID=Shader.PropertyToID("_Chest");
         static readonly int TravelID=Shader.PropertyToID("_Travel");
         GraphicsBuffer samples;
         int captureKernel, waveKernel;
-        bool waiting, listening;
+        bool listening;
         float phase;
         static readonly int Marks=Shader.PropertyToID("_TimeMarks");
         static readonly int Pulse=Shader.PropertyToID("_TimePulse");
@@ -58,7 +64,10 @@ namespace SplatFX
             viewer=album.memory.head.GetComponent<Camera>();
             var pulseShader=Resources.Load<Shader>("AlbumFistWave");
             if(pulseShader && pulseShader.isSupported)
+            {
                 ripple=new Material(pulseShader){hideFlags=HideFlags.HideAndDontSave};
+                glass=new GlassPass(ripple);
+            }
             wave=Resources.Load<ComputeShader>("AlbumTimeFold");
             var shader=Resources.Load<Shader>("AlbumTimeDust");
             if(!sequence || !wave || !shader || !shader.isSupported || !SystemInfo.supportsComputeShaders)
@@ -78,6 +87,13 @@ namespace SplatFX
             releasing=album.ActorPaused;
             float distance=Vector3.Distance(Origin,Destination);
             duration=Mathf.Clamp(.16f+distance*.068f,.19f,.43f)*(releasing?.84f:1);
+            if(!releasing)
+            {
+                exposures=0;
+                var side=Vector3.ProjectOnPlane(viewer.transform.right,Vector3.up).normalized;
+                float sign=Vector3.Dot(origin-viewer.transform.position,side)<0 && !album.AlbumOpen?-1:1;
+                drift=side*sign+Vector3.ProjectOnPlane(viewer.transform.forward,Vector3.up).normalized*.09f;
+            }
             flight=0;
             InFlight=true;
         }
@@ -93,26 +109,82 @@ namespace SplatFX
             flight=Mathf.Min(1,flight+dt/duration);
             if(flight<1)return;
             InFlight=false;
-            impact=true;
             album.ToggleActorPause();
         }
 
-        void DrawWave()
+        // Sample the already composited splats. Keep the real camera target,
+        // including its MSAA, alpha and stereo layout, intact outside the lens.
+        sealed class GlassPass : ScriptableRenderPass
         {
-            if(!ripple || !viewer)return;
-            Vector3 chest=Destination;
-            ripple.SetVector(OriginID,Origin);
-            ripple.SetVector(ChestID,chest);
-            ripple.SetVector(TravelID,new Vector4(flight,releasing?1:0,0,0));
-            var bounds=new Bounds(Origin,Vector3.one);
-            bounds.Encapsulate(chest);
-            bounds.Expand(.8f);
-            var rp=new RenderParams(ripple)
+            readonly Material material;
+            public GlassPass(Material mat)
             {
-                camera=viewer,worldBounds=bounds,receiveShadows=false,
-                shadowCastingMode=ShadowCastingMode.Off
-            };
-            Graphics.RenderPrimitives(rp,MeshTopology.Triangles,6,3*192);
+                material=mat;
+                renderPassEvent=RenderPassEvent.AfterRenderingTransparents;
+                requiresIntermediateTexture=true;
+            }
+
+            static readonly int Silhouettes=Shader.PropertyToID("_AlbumExposures");
+            public Material ink;
+            public int layers;
+            sealed class Data { public Material mat; public TextureHandle copy; public int instances; }
+
+            public override void RecordRenderGraph(RenderGraph graph,ContextContainer context)
+            {
+                var resources=context.Get<UniversalResourceData>();
+                if(resources.isActiveTargetBackBuffer)return;
+                var color=resources.activeColorTexture;
+                var desc=graph.GetTextureDesc(color);
+                desc.name="Time refraction source";
+                desc.msaaSamples=MSAASamples.None;
+                desc.bindTextureMS=false;
+                desc.clearBuffer=false;
+                desc.width=Mathf.Max(1,desc.width/2);
+                desc.height=Mathf.Max(1,desc.height/2);
+                var copy=graph.CreateTexture(desc);
+                graph.AddBlitPass(color,copy,Vector2.one,Vector2.zero,passName:"Album glass copy");
+                // RGB contains independent coverage, not final colour. Each
+                // point deposits only into the channel of its captured pose.
+                desc.name="Three exposures";
+                desc.clearBuffer=true;
+                desc.clearColor=Color.clear;
+                desc.colorFormat=UnityEngine.Experimental.Rendering.GraphicsFormat.R8G8B8A8_UNorm;
+                var mask=graph.CreateTexture(desc);
+                using(var exposure=graph.AddRasterRenderPass<Data>("Pose coverage",out var poses))
+                {
+                    poses.mat=ink;
+                    poses.instances=layers*Samples;
+                    exposure.SetRenderAttachment(mask,0);
+                    exposure.SetGlobalTextureAfterPass(mask,Silhouettes);
+                    exposure.SetRenderFunc(static (Data d,RasterGraphContext ctx)=>{
+                        if(d.instances>0)ctx.cmd.DrawProcedural(Matrix4x4.identity,d.mat,0,
+                            MeshTopology.Triangles,6,d.instances);
+                    });
+                }
+                using var pass=graph.AddRasterRenderPass<Data>("Album glass",out var data);
+                data.mat=material;
+                data.copy=copy;
+                pass.UseTexture(copy);
+                pass.UseTexture(mask);
+                pass.SetRenderAttachment(color,0,AccessFlags.ReadWrite);
+                pass.SetRenderFunc(static (Data d,RasterGraphContext ctx)=>
+                    Blitter.BlitTexture(ctx.cmd,d.copy,new Vector4(1,1,0,0),d.mat,0));
+            }
+        }
+
+        void OnEnable()=>RenderPipelineManager.beginCameraRendering+=BeforeCamera;
+        void BeforeCamera(ScriptableRenderContext context,Camera cam)
+        {
+            if(cam!=viewer || !ripple || !album || !album.ActorLive)return;
+            if(!InFlight && (phase<=0 || phase>=.9f))return;
+            if(Vector3.Dot(viewer.transform.forward,Destination-viewer.transform.position)<.15f)return;
+            glass.ink=dust;
+            glass.layers=!InFlight && dust && phase>0?exposures:0;
+            if(!cam.TryGetComponent<UniversalAdditionalCameraData>(out var data))return;
+            ripple.SetVector(OriginID,Origin);
+            ripple.SetVector(ChestID,Destination);
+            ripple.SetVector(TravelID,new Vector4(flight,releasing?1:0,phase,InFlight?1:0));
+            data.scriptableRenderer.EnqueuePass(glass);
         }
 
         void Listen(bool on)
@@ -130,36 +202,23 @@ namespace SplatFX
                 Cancel();
                 return;
             }
-            if(InFlight || impact)DrawWave();
-            impact=false;
             if(!dust || !viewer)return;
             bool pause=album.ActorPaused;
-            bool capture=pause && !wasPaused;
-            wasPaused=pause;
-            if(!pause && phase<=0)return;
-            if(capture)
+            bool recording=InFlight && !releasing;
+            if(!pause && !recording && phase<=0){Listen(false);return;}
+            if(samples==null)
             {
-                samples??=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Samples,16);
+                samples=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Samples*3,16);
                 dust.SetBuffer(Marks,samples);
-                waiting=true;
             }
             phase=Mathf.MoveTowards(phase,pause?1:0,
                 Mathf.Min(Time.unscaledDeltaTime,.05f)/(pause?StopSeconds:ResumeSeconds));
-            // Once frozen, no further compute work. On resume the same
-            // phase runs backwards, including when the gesture is repeated.
-            Listen(phase>0 && (phase<1 || waiting));
-            if(phase<=0){waiting=false;return;}
-            if(waiting)return;
+            Listen(recording || (phase>0 && phase<.68f));
+            if(phase<=0 || exposures==0)return;
             var t=sequence.targetRenderer.transform;
+            dust.SetVector("_Drift",new Vector4(drift.x,drift.y,drift.z,pause?0:1));
             dust.SetFloat(Pulse,phase);
             dust.SetMatrix(ToWorld,t.localToWorldMatrix);
-            var rp=new RenderParams(dust)
-            {
-                worldBounds=new Bounds(t.TransformPoint(new Vector3(0,1.2f,-.27f)),Vector3.one*4f),
-                camera=viewer,
-                receiveShadows=false,shadowCastingMode=ShadowCastingMode.Off
-            };
-            Graphics.RenderPrimitives(rp,MeshTopology.Triangles,6,Samples);
         }
 
         void AfterView(CommandBuffer cmd,Gaussian4DSplatRenderer renderer,
@@ -169,14 +228,18 @@ namespace SplatFX
             count=Mathf.Min(count,Mathf.Min(view.count,displaced.count));
             if(count<=0)return;
             cmd.SetComputeIntParam(wave,Count,count);
-            if(waiting)
+            // Take actual poses only during the incoming gesture. No extra
+            // 4DGS renderers and no persistent per-frame history or readback.
+            if(!releasing && exposures<3 && (flight>=exposures*.39f || album.ActorPaused))
             {
+                cmd.SetComputeIntParam(wave,"_Offset",exposures*Samples);
                 cmd.SetComputeBufferParam(wave,captureKernel,View,view);
                 cmd.SetComputeBufferParam(wave,captureKernel,Positions,displaced);
                 cmd.SetComputeBufferParam(wave,captureKernel,Marks,samples);
                 cmd.DispatchCompute(wave,captureKernel,Samples/128,1,1);
-                waiting=false;
+                exposures++;
             }
+            if(phase<=0 || phase>=.68f)return;
             cmd.SetComputeFloatParam(wave,Pulse,phase);
             cmd.SetComputeBufferParam(wave,waveKernel,View,view);
             cmd.SetComputeBufferParam(wave,waveKernel,Positions,displaced);
@@ -188,11 +251,13 @@ namespace SplatFX
             InFlight=false;
             Listen(false);
             phase=0;
-            impact=wasPaused=waiting=false;
+            exposures=0;
+            releasing=false;
         }
 
         void OnDisable()
         {
+            RenderPipelineManager.beginCameraRendering-=BeforeCamera;
             Cancel();
             samples?.Dispose();
             samples=null;

@@ -1,0 +1,16 @@
+PASS eye pinch starts portrait extraction
+PASS actor live
+PASS right fist launch error below 0.1mm even after moving hand
+PASS playing in flight; paused on arrival frame 36
+PASS three exposure samples 33042
+PASS pose 0 valid splats 10265
+PASS pose 1 valid splats 11241
+PASS pose 2 valid splats 11536
+PASS clock stationary through hold
+PASS left fist launch error below 0.1mm even after moving hand
+PASS frozen during return signal; resumed on arrival frame 108
+PASS return wave clears
+PASS rapid pause retriggers
+PASS early reversal settles
+PASS new gesture in flight before reset
+PASS reset cancels pending command
