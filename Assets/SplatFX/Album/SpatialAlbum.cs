@@ -28,6 +28,8 @@ namespace SplatFX
         public float roomDistance = 1.62f;
         [Tooltip("How far left of the viewer the in-room album sits (metres).")]
         [Range(0f,1f)] public float roomSideOffset = .44f;
+        [Tooltip("Distance from the viewer at activation to the open portal in metres.")]
+        [Range(.25f,1.5f)] public float doorDistance=.42f;
         public bool passthrough = true;
         [Header("PICO VST chroma key (PC streaming)")]
         [Tooltip("On PC/Editor clear to a solid key colour so PICO Connect VST chroma key reveals the real room. Android keeps the transparent alpha path.")]
@@ -46,7 +48,7 @@ namespace SplatFX
         public bool Grid => gridTarget;
         public bool Paused => Focused!=null && Focused.paused;
         public float DistanceToDoor => Vector3.Dot(eye.position-sill,forward);
-        public bool InRoom => stage>=Stage.Room && stage<=Stage.Revealed;
+        public bool InRoom => inside;
         public bool AlbumOpen => stage==Stage.Browse;
         public bool Transforming => stage==Stage.Transforming;
         public bool ActorLive => seq!=null && seq.phase==SplatFXMemoryCardSequence.Phase.Revealed;
@@ -76,7 +78,55 @@ namespace SplatFX
         // uses tracking-space displacement, so locomotion never pulls the stream.
         Vector2 contact, portalHit;
         Vector3 gripStart, steer, bendPoint;
-        int gripSide;
+        int gripSide, pageHand;
+        Vector3 pageStart;
+        bool inside, pageController;
+        float previewPulse, dock;
+        Vector3 approach;
+        Stage returnStage;
+        const int Spatial=-10;
+        bool Settled => !gridTarget && grid<.05f && !dragging && departing<0 &&
+                        Mathf.Abs(scroll-Index)<.06f && opening>.65f && Ready;
+        bool DormFilm => Player && movie && Player.clip==movie;
+        bool CanGenerate => (!inside && DormFilm) || TargetFocused;
+
+        // Capture the hand and media at pinch-down. A return stroke cannot
+        // start another turn until Motion has observed an open hand again.
+        void BrowseHands(Sample l,Sample r)
+        {
+            if(l.valid || r.valid || XRSettings.isDeviceActive)hover=Hit(new Ray(eye.position,eye.forward));
+            if(pageHand!=0)
+            {
+                var sample=pageHand<0?l:r;
+                if(!sample.valid || !sample.pinch || sample.controller!=pageController)
+                {
+                    pageHand=0;
+                    return;
+                }
+                var delta=eye.parent.TransformDirection(sample.palm-pageStart);
+                float dx=Vector3.Dot(delta,root.right);
+                if(delta.sqrMagnitude>.24f*.24f)pageHand=0;
+                else if(Mathf.Abs(dx)>=.07f && Mathf.Abs(dx)>1.25f*Mathf.Abs(delta.y))
+                {
+                    pageHand=0;
+                    Nudge(dx<0?1:-1);
+                }
+                return;
+            }
+            if(mouseHeld || swipeCool>0 || !(left.pinchDown || right.pinchDown))return;
+            if(hover==Main && !gridTarget)
+            {
+                pageHand=left.pinchDown?-1:1;
+                var sample=pageHand<0?l:r;
+                pageStart=sample.palm;
+                pageController=sample.controller;
+            }
+            else if(hover==None && inside)
+            {
+                if(gridTarget)ToggleGrid();else CloseInRoom();
+            }
+            else Pinch(hover,l,r);
+        }
         bool heldKey;
         bool Holding => gripSide!=0 || (!scripted && heldKey);
 
@@ -124,7 +174,7 @@ namespace SplatFX
         {
             if(!v)return false;
             if(releaseClip)return v==releaseClip;
-            return v.name=="4dgs_test_qyh" || (movies!=null && movies.Length>0 && v==movies[0]);
+            return v.name=="4dgs_test_qyh";
         }
 
         public void ToggleFilmstrip()
@@ -200,6 +250,9 @@ namespace SplatFX
             steer=Vector3.zero;
             contact=Vector2.zero;
             heldKey=false;
+            inside=false;
+            pageHand=0;
+            dock=previewPulse=0;
             stage=Stage.Watch;
             Index=0;
             departing=-1;
@@ -231,12 +284,13 @@ namespace SplatFX
             landing.SetActive(true);
             roomCollision.SetActive(false);
             var rig=safety.xrOrigin;
-            var pos=sill-forward*Distance+Vector3.up*.02f;
+            float reach=Mathf.Clamp(doorDistance,.25f,1.5f);
+            var pos=sill-forward*reach+Vector3.up*.02f;
             rig.SetPositionAndRotation(pos,orientation);
             rig.position+=Vector3.ProjectOnPlane(pos-eye.position,Vector3.up);
             Physics.SyncTransforms();
             previous=eye.position;
-            anchor=sill;
+            anchor=sill+forward*(Distance-reach);
             Place();
             Shader.SetGlobalVector(Gate,Vector4.zero);
             if(passthrough && !ownPass && !SpatialPassthrough.Active && SpatialPassthrough.Available)
@@ -291,6 +345,9 @@ namespace SplatFX
             int next=Mathf.Clamp(index,0,Count-1);
             if(next!=Index)
             {
+                previewPulse=0;
+                pageHand=0;
+                ClearPassthroughActor();
                 float turn=next-stripTarget;
                 float distance=turn-Count*Mathf.Round(turn/Count);
                 jumpDirection=distance<0?-1:1;
@@ -323,6 +380,8 @@ namespace SplatFX
             departing=-1;
             scroll=Index;
             scrollVel=0;
+            pageHand=0;
+            previewPulse=0;
             gridTarget=!gridTarget;
         }
 
@@ -333,9 +392,30 @@ namespace SplatFX
             if(Paused)Player.Pause();else Player.Play();
         }
 
+        void ClearPassthroughActor()
+        {
+            if(!inside && ActorLive)
+            {
+                seq.ResetToIdle();
+                seq.targetRenderer.enabled=false;
+                actorPaused=false;
+            }
+        }
+
         public void Open()
         {
-            if(stage!=Stage.Watch || !Ready || dragging || departing>=0 || Mathf.Abs(scroll-Index)>.12f || grid>.05f)return;
+            if(stage!=Stage.Watch || !DormFilm || !Settled || dock>.01f)return;
+            ClearPassthroughActor();
+            // While the room is hidden, align its fixed doorway with the
+            // current viewer. Translate the gallery together with the rig so
+            // the film remains stationary relative to the physical room.
+            var offset=Vector3.ProjectOnPlane(sill-eye.position,Vector3.up)
+                       -forward*Mathf.Clamp(doorDistance,.25f,1.5f);
+            safety.xrOrigin.position+=offset;
+            anchor+=offset;
+            root.position=anchor;
+            previous=eye.position;
+            approach=Vector3.ProjectOnPlane(anchor-sill,Vector3.up);
             foreach(var c in cards)if(c.player)c.player.Pause();
             portalHit=contact;
             steer=Vector3.zero;
@@ -355,11 +435,11 @@ namespace SplatFX
             else if(hit==Next)Nudge(1);
             else if(hit==More)ToggleFilmstrip();
             else if(hit==Scrub)Seek(seekPosition);
-            else if(hit==Main)
+            else if(hit==Spatial && Settled)
             {
-                if(gridTarget)ToggleGrid();
-                else if(InRoom)TryReleaseFocus();
-                else Open();
+                if(TargetFocused)BeginRelease();
+                else if(!inside && DormFilm)Open();
+                else previewPulse=1;
             }
             else if(hit>=0)Select(hit);
         }
@@ -412,6 +492,8 @@ namespace SplatFX
 
         void ResetBrowseInput()
         {
+            pageHand=0;
+            previewPulse=0;
             dragging=false;
             mouseHeld=false;
             pointerDown=None;
@@ -420,13 +502,6 @@ namespace SplatFX
             pinnedStrip=false;
             browseHold=0;
             seekPreview=-1;
-        }
-
-        void TryReleaseFocus()
-        {
-            if(stage!=Stage.Browse || !Ready || Focused==null || !Focused.release)return;
-            if(dragging || departing>=0 || Mathf.Abs(scroll-Index)>.12f || grid>.05f || opening<.5f)return;
-            BeginRelease();
         }
 
         void BeginRelease()
@@ -472,6 +547,7 @@ namespace SplatFX
             if(c.player.isPrepared && !c.player.isPlaying)c.player.Play();
             seq.TriggerFromVideo(c.texture,uv,face,worldCenter,-(worldRot*Vector3.forward));
 
+            returnStage=stage;
             stage=Stage.Transforming;
             elapsed=0;
             gridTarget=false;
@@ -617,48 +693,20 @@ namespace SplatFX
                 browseHold=Mathf.Max(0,browseHold-dt);
                 if(elapsed<.22f)Place();
                 if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
-                if(hands)
-                {
-                    hover=Hit(new Ray(eye.position,eye.forward));
-                    bool pinch=left.pinchDown || right.pinchDown;
-                    var v=left.velocity.sqrMagnitude>right.velocity.sqrMagnitude?left.velocity:right.velocity;
-                    v=eye.parent.TransformDirection(v);
-                    float dx=Vector3.Dot(v,root.right);
-                    if(pinch && swipeCool<=0)Pinch(hover,l,r);
-                    else if(!l.pinch && !r.pinch && swipeCool<=0 && Mathf.Abs(dx)>.94f &&
-                            Mathf.Abs(dx)>1.25f*Mathf.Abs(v.y) && Vector3.Angle(eye.forward,anchor-eye.position)<36)
-                    {Nudge(dx<0?1:-1);swipeCool=.46f;}
-                }
-                if(press)Activate(Main);
+                BrowseHands(l,r);
+                if(fist && ActorLive)ToggleActorPause();
+                if(press && hover==Spatial)Activate(Spatial);
                 if(stage==Stage.Watch)Layout(dt);
             }
             else if(stage==Stage.Browse)
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
                 opening=Mathf.Min(1,opening+dt*2.4f);
-                if(hands)
-                {
-                    hover=Hit(new Ray(eye.position,eye.forward));
-                    bool pinch=left.pinchDown || right.pinchDown;
-                    var v=left.velocity.sqrMagnitude>right.velocity.sqrMagnitude?left.velocity:right.velocity;
-                    v=eye.parent.TransformDirection(v);
-                    float dx=Vector3.Dot(v,root.right);
-                    if(pinch && swipeCool<=0)
-                    {
-                        if(hover==None)
-                        {
-                            if(gridTarget)ToggleGrid();else CloseInRoom();
-                        }
-                        else Pinch(hover,l,r);
-                    }
-                    else if(!l.pinch && !r.pinch && swipeCool<=0 && Mathf.Abs(dx)>.94f &&
-                            Mathf.Abs(dx)>1.25f*Mathf.Abs(v.y) && Vector3.Angle(eye.forward,anchor-eye.position)<36)
-                    {Nudge(dx<0?1:-1);swipeCool=.46f;}
-                }
+                BrowseHands(l,r);
                 if(stage==Stage.Browse)
                 {
                     if(fist && ActorLive)ToggleActorPause();
-                    if(press)Activate(Main);
+                    if(press && hover==Spatial)Activate(Spatial);
                     if(stage==Stage.Browse)Layout(dt);
                 }
             }
@@ -685,6 +733,7 @@ namespace SplatFX
                         roomCollision.SetActive(true);
                         Physics.SyncTransforms();
                         if(ownPass){SpatialPassthrough.SetEnabled(false);ownPass=false;}
+                        inside=true;
                         stage=Stage.LookAround;
                         initial=eye.forward;
                         elapsed=0;
@@ -725,7 +774,7 @@ namespace SplatFX
                 }
                 if(seq.phase==SplatFXMemoryCardSequence.Phase.Failed)
                 {
-                    stage=Stage.Browse;
+                    stage=returnStage;
                     elapsed=0;
                     opening=1;
                     Layout(.001f);
@@ -735,7 +784,7 @@ namespace SplatFX
                     Layout(dt);
                     if(seq.phase==SplatFXMemoryCardSequence.Phase.Revealed)
                     {
-                        stage=Stage.Browse;
+                        stage=returnStage;
                         elapsed=0;
                         opening=1;
                         hover=None;

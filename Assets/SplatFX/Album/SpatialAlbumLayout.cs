@@ -35,7 +35,7 @@ namespace SplatFX
         readonly List<Card> cards=new List<Card>();
         readonly List<Material> materials=new List<Material>();
         Card Focused=>Count>0?cards[Index]:null;
-        Surface tray,overview,backing,sillLight,jamb;
+        Surface spatial,tray,overview,backing,sillLight,jamb;
         Mesh jambMesh;
         float stripMix,stripVelocity,stripScroll,stripScrollVelocity,stripTarget;
         static float Ease(float a,float b,float t)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,t));
@@ -72,6 +72,8 @@ namespace SplatFX
             if(photos!=null)
                 foreach(var photo in photos)if(photo)AddCard(null,photo);
             backing=Make("Collection glass",dot,3004);
+            spatial=Make("Spatial action",dot,3042);
+            spatial.t.gameObject.SetActive(false);
             tray=Make("Transport",dot,3040);
             overview=Make("Overview",dot,3041);
             sillLight=Make("Threshold",dot,3003);
@@ -164,6 +166,7 @@ namespace SplatFX
 
         int Hit(Ray ray)
         {
+            if(Settled && spatial.Hits(ray,out var button) && button.sqrMagnitude<.25f)return Spatial;
             if(overview.Hits(ray,out _))return Overview;
             if(tray.Hits(ray,out var v))
             {
@@ -298,6 +301,17 @@ namespace SplatFX
                 if(jump>=1)departing=-1;
             }
             float alpha=Ease(0,1,opening);
+            previewPulse=Mathf.Max(0,previewPulse-dt*1.6f);
+            float pulse=Mathf.Sin(Mathf.PI*previewPulse);
+            // In passthrough the large centre pane would hide the actor.
+            // Move it aside once particles have left the source plane.
+            if(!inside)
+            {
+                float goal=TargetFocused && (ActorLive || (Transforming && seq.elapsed>1.45f))?1:0;
+                if(!Transforming || goal>0)dock=Mathf.Lerp(dock,goal,1-Mathf.Exp(-6*dt));
+                root.position=anchor-root.right*(1.02f*dock);
+                root.localScale=Vector3.one*(1-.46f*dock);
+            }
             int columns=Mathf.Clamp(Mathf.CeilToInt(Mathf.Sqrt(Count*2)),1,4);
             int rows=(Count+columns-1)/columns;
             float pitch=Mathf.Min(2.36f/columns,1.16f/rows);
@@ -339,6 +353,7 @@ namespace SplatFX
                 float stride=(c.size.x+neighbour)*.475f+.025f;
                 float x=Mathf.Clamp(delta,-1,1)*stride;
                 Vector3 pos=new Vector3(x,-.042f*(1-alpha),.19f*(1-focus)+.12f*(1-alpha)-.014f*s.hot);
+                if(current)pos.z-=.048f*pulse;
                 Vector3 slot=new Vector3((i%columns-(columns-1)*.5f)*pitch,((rows-1)*.5f-i/columns)*pitch,-s.hot*.038f);
                 float tile=gridTarget?Ease(.06f,.96f,grid):Ease(.21f,1,grid);
                 if(!current && !dragging && ad>=1)
@@ -356,12 +371,23 @@ namespace SplatFX
             }
             float quiet=Transforming?Ease(0,.33f,seq.elapsed)*(1-Ease(.78f,1,seq.elapsed/seq.TotalDuration)):0;
             Controls(dt,Ease(.2f,1,opening)*(1-quiet),quiet);
+            var pane=Focused.image.t;
+            spatial.hot=Mathf.Lerp(spatial.hot,hover==Spatial?1:0,1-Mathf.Exp(-18*dt));
+            float diameter=.184f*(1+.09f*spatial.hot-.10f*pulse);
+            var corner=pane.localPosition+new Vector3(pane.localScale.x*.5f-.132f,
+                -.5f*pane.localScale.y+.144f,-.024f-.009f*spatial.hot);
+            float visible=Settled && !Transforming && (dock<.01f || TargetFocused) ? 1:0;
+            Decor(spatial,8,corner,diameter,diameter,visible*alpha,spatial.hot);
+            spatial.mat.SetVector("_Film",new Vector4(CanGenerate?1:0,pulse,0,0));
         }
 
         void Portal(float u)
         {
             // Contact -> optical ripple -> live aperture -> threshold. The
             // clipped 3DGS and the refracting media use one opening in metres.
+            spatial.t.gameObject.SetActive(false);
+            root.localScale=Vector3.one;
+            root.position=anchor-approach*Ease(.38f,1,u);
             float depart=Ease(0,.19f,u);
             float grow=Ease(.22f,.85f,u);
             float open=Ease(.12f,.90f,u);

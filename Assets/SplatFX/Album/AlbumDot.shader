@@ -29,6 +29,27 @@ Shader "SplatFX/AlbumDot"
        float2 h=_Size.zw;
        float px=aaWidth(p);
        float kind=_State.y,hover=_State.z;
+       if(kind>7.5)
+       {
+           // Frosted disc, with a larger invisible hit area. Isometric cube
+           // drawn in UV space keeps its stroke independent of album scale.
+           float2 q=i.uv-.5;
+           float aa=px/_Size.x;
+           float d=length(q)-.37;
+           float3 tint=blurFilm(float2(.88,.12)+q*.09,normalize(i.view).xy);
+           float3 glass=tint*.21+float3(.019,.024,.033)+.033*saturate(.5+q.y);
+           glass+=exp(-abs(d)*64)*(.13+.27*saturate(q.y+.5));
+           float2 a=abs(q);
+           float bevel=.866025*a.y+.5*a.x;
+           float shell=max(a.x,bevel)-.161;
+           float seam=min(abs(.866025*q.y-.5*a.x),length(float2(q.x,max(0,q.y))));
+           float ink=mask(min(abs(shell),max(seam,shell))-.014,aa);
+           float ring=mask(abs(d+.032)-.009,aa)*_Film.y;
+           float active=saturate(hover+.6*_Film.y);
+           glass=lerp(glass,float3(.89,.94,1),active);
+           float3 glyph=lerp(.83+.17*_Film.x,.025,active);
+           return float4(lerp(glass,glyph,max(ink,ring)),mask(d,aa)*_State.x*max(.79+.18*active,ink));
+       }
        if(kind>5.5)
        {
            // Room ornaments: the summon dock and its pause companion. Both share
