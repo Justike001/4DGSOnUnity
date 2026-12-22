@@ -81,7 +81,8 @@ namespace SplatFX
         int gripSide, pageHand;
         Vector3 pageStart;
         bool inside, pageController;
-        float previewPulse, dock;
+        float previewPulse, dock, actorLiveAge;
+        bool actorWasLive;
         Vector3 approach;
         Stage returnStage;
         const int Spatial=-10;
@@ -366,6 +367,7 @@ namespace SplatFX
             stripMix=stripVelocity=stripScroll=stripScrollVelocity=stripTarget=browseHold=0;
             seekPreview=-1;
             gridTarget=mouseHeld=dragging=stickHeld=actorPaused=false;
+            actorLiveAge=0;actorWasLive=false;
             root.gameObject.SetActive(true);
             root.localScale=Vector3.one;
             foreach(var c in cards)
@@ -670,11 +672,22 @@ namespace SplatFX
             opening=1;
         }
 
+        bool FistInView(Sample s)
+        {
+            // Ignore a hand resting at the side/lap: a pause fist must be raised in front
+            // of the viewer, so relaxing a lowered hand cannot stop the 4DGS loop.
+            if(!s.valid)return false;
+            Vector3 p=eye.parent.TransformPoint(s.palm);
+            Vector3 flat=Vector3.ProjectOnPlane(eye.forward,Vector3.up).normalized;
+            return p.y>eye.position.y-.50f && Vector3.Dot(p-eye.position,flat)>-.08f;
+        }
+
         public void ToggleActorPause()
         {
             if(seq==null || seq.actor==null || seq.phase!=SplatFXMemoryCardSequence.Phase.Revealed)return;
             if(stage==Stage.Transforming)return;
             if(TimePaused)ResumeScene();else PauseScene();
+            Debug.Log($"[SpatialAlbum] 4DGS {(seq.actor.playing?"resumed":"paused")} stage={stage} t={seq.actor.time:F3}");
         }
 
         void Update()
@@ -799,8 +812,13 @@ namespace SplatFX
             swipeCool=Mathf.Max(0,swipeCool-dt);
             if(stage==Stage.Collect || stage==Stage.Transforming)Steer(l,r,dt);
             bool hands=l.valid || r.valid;
-            bool fromLeft=left.fistDown;
-            bool fist=fromLeft || right.fistDown;
+            bool live=ActorLive;
+            if(live && !actorWasLive)actorLiveAge=0;
+            if(live)actorLiveAge+=dt;
+            actorWasLive=live;
+            // Require the deliberate raised-fist gesture; ignore the transition itself.
+            bool fromLeft=left.fistDown && FistInView(l);
+            bool fist=(!live || actorLiveAge>=.45f) && (fromLeft || (right.fistDown && FistInView(r)));
             bool timelineReady=(inside || ActorLive) && stage!=Stage.Transforming;
             if(StepTime(l,r,timelineReady && fist,fromLeft,dt))
             {

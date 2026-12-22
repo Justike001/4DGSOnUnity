@@ -41,13 +41,19 @@ namespace SplatFX
                     && Joint(h, XRHandJointID.ThumbTip, out var thumb))
                 {
                     // Three reliable joints are enough to aim and pinch.
+                    // A fist requires every fingertip curled tightly into the palm. The old
+                    // 6.8 cm threshold also matched a relaxed hand at the side, which fired
+                    // fistDown by accident and paused the 4DGS actor after its first pass.
                     bool closed = Joint(h, XRHandJointID.MiddleTip, out var middle)
                                && Joint(h, XRHandJointID.RingTip, out var ring)
                                && Joint(h, XRHandJointID.LittleTip, out var little)
-                               && (tip-palm).magnitude < .072f && (middle-palm).magnitude < .068f
-                               && (ring-palm).magnitude < .068f && (little-palm).magnitude < .068f;
+                               && (tip-palm).magnitude < .058f && (middle-palm).magnitude < .056f
+                               && (ring-palm).magnitude < .056f && (little-palm).magnitude < .056f
+                               && (thumb-palm).magnitude < .076f;
+                    // 1.2 cm tip-to-tip: the old 2.4 cm radius fired while the thumb and
+                    // index were still visibly apart (too many accidental confirmations).
                     return new Sample { valid = true, palm = palm, tip = tip,
-                        pinch = !closed && (thumb-tip).magnitude < .024f, fist = closed };
+                        pinch = !closed && (thumb-tip).magnitude < .012f, fist = closed };
                 }
             }
             var d = InputDevices.GetDeviceAtXRNode(left ? XRNode.LeftHand : XRNode.RightHand);

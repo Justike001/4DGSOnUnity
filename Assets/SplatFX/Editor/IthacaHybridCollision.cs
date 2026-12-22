@@ -37,11 +37,56 @@ namespace SplatFX.Editor
         const int MinClusterCells = 6;       // ~0.06 m2: below that it is noise
         const int MinGaussiansCell = 10;     // real density, not the halo around an object
         const float BoxInset = 0.03f;
+        // Cells whose visible geometry tops out below this height are floor-level luggage bags /
+        // clutter. They are removed from collision so the aisle can be walked (user request).
+        // Tall furniture (bunk beds, desks, wardrobes, walls) reaches above this and is unchanged.
+        const float FloorBagMaxTop = 1.35f;
         const string PlyPath = "AB16_Phase63_Work/converted/atlas_dorm_original.ply";
         const string CollisionRoot = "StaticRoomRoot/CollisionRoot";
 
         [MenuItem("SplatFX/Phase 4.2.1/5. Build hybrid collision", priority = 434)]
         public static void BuildMenu() => Debug.Log(Build());
+
+        [MenuItem("SplatFX/Phase 4.2.1/6. Rebuild hybrid collision in all room scenes", priority = 435)]
+        public static void RebuildAllMenu() => Debug.Log(RebuildAllRoomScenes());
+
+        /// <summary>Rebuilds HybridCollision (without floor luggage boxes) in every scene that carries the room.</summary>
+        public static string RebuildAllRoomScenes()
+        {
+            var paths = new[]
+            {
+                "Assets/SplatFX/Scenes/ITHACA_PCVRLab.unity",
+                "Assets/SplatFX/Scenes/ITHACA_DormMemory.unity",
+                "Assets/SplatFX/Scenes/ITHACA_SpatialAlbum.unity",
+                "Assets/SplatFX/Scenes/ITHACA_AlbumPortal.unity",
+            };
+            var all = new StringBuilder();
+            string previousPath = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+            foreach (var path in paths)
+            {
+                if (!File.Exists(path)) continue;
+                var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+                var root = GameObject.Find(CollisionRoot);
+                if (root == null) { all.AppendLine($"{path}: CollisionRoot not found"); continue; }
+                var existing = root.transform.Find("HybridCollision");
+                bool wasActive = existing == null || existing.gameObject.activeSelf;
+                var built = BuildInto(root.transform, out string report);
+                built.SetActive(wasActive);
+                foreach (var sw in UnityEngine.Object.FindObjectsByType<IthacaCollisionModeSwitch>(
+                             FindObjectsInactive.Include))
+                {
+                    sw.hybridSet = built;
+                    sw.hybridAvailable = built.transform.childCount > 2;
+                }
+                Physics.SyncTransforms();
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+                all.AppendLine($"{path}").Append(report);
+            }
+            if (!string.IsNullOrEmpty(previousPath) && File.Exists(previousPath))
+                EditorSceneManager.OpenScene(previousPath, OpenSceneMode.Single);
+            return all.ToString();
+        }
 
         public static string Build()
         {
@@ -61,8 +106,27 @@ namespace SplatFX.Editor
         public static GameObject BuildInto(Transform collisionRoot, out string report)
         {
             var root = collisionRoot.gameObject;
+            var layerMask = LayerMask.NameToLayer("EnvironmentCollision");
             var old = collisionRoot.Find("HybridCollision");
-            if (old != null) UnityEngine.Object.DestroyImmediate(old.gameObject);
+            // Reuse the root GameObject so serialized references (IthacaCollisionModeSwitch) survive
+            // a rebuild; only the box children are replaced.
+            GameObject hybrid;
+            if (old != null)
+            {
+                hybrid = old.gameObject;
+                for (int i = old.childCount - 1; i >= 0; i--)
+                    UnityEngine.Object.DestroyImmediate(old.GetChild(i).gameObject);
+                old.localPosition = Vector3.zero;
+                old.localRotation = Quaternion.identity;
+                old.localScale = Vector3.one;
+            }
+            else
+            {
+                hybrid = new GameObject("HybridCollision");
+                hybrid.transform.SetParent(root.transform, false);
+            }
+            hybrid.layer = layerMask;
+            hybrid.SetActive(true);
 
             // 1) occupancy from the source gaussians (ground truth for "what is visible")
             var (grid, heights) = LoadOccupancy(out int nx, out int nz, out float cell);
@@ -76,14 +140,10 @@ namespace SplatFX.Editor
             sb.AppendLine("[ITHACA 4.2.1] Hybrid collision");
             sb.AppendLine($"  occupancy grid {nx}x{nz} @ {cell} m");
 
-            var hybrid = new GameObject("HybridCollision");
-            hybrid.transform.SetParent(root.transform, false);
-            hybrid.layer = LayerMask.NameToLayer("EnvironmentCollision");
-            int layerMask = LayerMask.NameToLayer("EnvironmentCollision");
-
             float[] bandLo = { 0.15f, 0.45f, 0.90f, 1.35f };
             float[] bandHi = { 0.45f, 0.90f, 1.35f, 1.90f };
             int boxes = 0;
+            int removedClutterCells = 0;
             var occ = new bool[nx, nz, bandLo.Length];
             for (int ix = 0; ix < nx; ix++)
                 for (int iz = 0; iz < nz; iz++)
@@ -91,9 +151,11 @@ namespace SplatFX.Editor
                     if (grid[ix, iz] < MinGaussiansCell) continue;
                     float ymin = heights[ix, iz, 0] - FloorY;
                     float ymax = heights[ix, iz, 1] - FloorY;
+                    if (ymax < FloorBagMaxTop) { removedClutterCells++; continue; }
                     for (int b = 0; b < bandLo.Length; b++)
                         occ[ix, iz, b] = ymin < bandHi[b] && ymax > bandLo[b];
                 }
+            sb.AppendLine($"  floor luggage/clutter cells removed (top < {FloorBagMaxTop:F2} m): {removedClutterCells}");
             var perBand = new int[bandLo.Length];
             for (int b = 0; b < bandLo.Length; b++)
                 for (int ix = 0; ix < nx; ix++)

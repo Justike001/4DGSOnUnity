@@ -453,7 +453,7 @@ namespace SplatFX
             lastSpawnOk = spawnOk;
             lastResult = lastSpawnOk ? "revealed with particle convergence" : "revealed (particles unavailable)";
             Debug.Log($"[P43] Revealed: elapsed={elapsed:F2}s particlesSpawned={lastSpawnCount} " +
-                      $"status='{lastResult}' actorPlaying={actor?.playing}");
+                      $"status='{lastResult}' actorPlaying={actor?.playing} loop={actor?.loopMode}");
             onRevealed?.Invoke();
         }
     }

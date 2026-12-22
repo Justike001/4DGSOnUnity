@@ -40,6 +40,8 @@ namespace SplatFX
         Vector3 railAnchor;
         Surface rail;
         Material airborne, lightVeil;
+        AudioSource timeCueSource, timeScrubSource;
+        AudioClip timePauseClip, timeRewindClip, timeFastForwardClip, timeResumeClip;
         TextMeshPro counter;
         int previousStamp=int.MinValue;
         static readonly int Clock=Shader.PropertyToID("_Clock");
@@ -64,11 +66,77 @@ namespace SplatFX
             grading=new TimeGrade(lightVeil);
             materials.Add(airborne);
             materials.Add(lightVeil);
+
+            // Timeline interaction cues: pause, continuous rewind while scrubbing
+            // backwards, and the rising cue when normal time flow resumes.
+            var audioGo=new GameObject("Time audio");
+            audioGo.transform.SetParent(transform,false);
+            timePauseClip=Resources.Load<AudioClip>("TimePause");
+            timeRewindClip=Resources.Load<AudioClip>("TimeRewind");
+            timeFastForwardClip=Resources.Load<AudioClip>("TimeFastForward");
+            timeResumeClip=Resources.Load<AudioClip>("TimeResume");
+            timeCueSource=audioGo.AddComponent<AudioSource>();
+            timeCueSource.playOnAwake=false;
+            timeCueSource.loop=false;
+            timeCueSource.spatialBlend=0f;
+            timeCueSource.ignoreListenerPause=true;
+            timeScrubSource=audioGo.AddComponent<AudioSource>();
+            timeScrubSource.playOnAwake=false;
+            timeScrubSource.loop=true;
+            timeScrubSource.spatialBlend=0f;
+            timeScrubSource.ignoreListenerPause=true;
+            timeScrubSource.clip=timeRewindClip;
+            timeScrubSource.volume=0f;
+        }
+
+        void PlayTimeCue(AudioClip clip,float volume=1f)
+        {
+            if(clip==null || timeCueSource==null)return;
+            timeCueSource.PlayOneShot(clip,Mathf.Clamp01(volume));
+        }
+
+        void StopTimeScrub()
+        {
+            if(timeScrubSource==null)return;
+            timeScrubSource.Stop();
+            timeScrubSource.volume=0f;
+            timeScrubSource.pitch=1f;
+        }
+
+        // mode: -1 = rewind, +1 = fast-forward, 0 = idle. Each direction has
+        // its own clip and pitch range so the two scrubs are unmistakable.
+        void UpdateTimeScrub(int mode,float strength,float dt)
+        {
+            if(timeScrubSource==null)return;
+            if(mode!=0)
+            {
+                AudioClip clip=mode<0?timeRewindClip:timeFastForwardClip;
+                if(clip==null){StopTimeScrub();return;}
+                if(!timeScrubSource.isPlaying || timeScrubSource.clip!=clip)
+                {
+                    timeScrubSource.Stop();
+                    timeScrubSource.clip=clip;
+                    timeScrubSource.volume=0f;
+                    timeScrubSource.pitch=mode<0?.86f:.92f;
+                    timeScrubSource.Play();
+                }
+                float targetVolume=mode<0?Mathf.Lerp(.22f,.60f,strength):Mathf.Lerp(.24f,.68f,strength);
+                float targetPitch=mode<0?Mathf.Lerp(.78f,1.12f,strength):Mathf.Lerp(.88f,1.28f,strength);
+                timeScrubSource.volume=Mathf.MoveTowards(timeScrubSource.volume,targetVolume,dt*5f);
+                timeScrubSource.pitch=Mathf.MoveTowards(timeScrubSource.pitch,targetPitch,dt*5f);
+            }
+            else if(timeScrubSource.isPlaying)
+            {
+                timeScrubSource.volume=Mathf.MoveTowards(timeScrubSource.volume,0f,dt*7f);
+                if(timeScrubSource.volume<=.001f)StopTimeScrub();
+            }
         }
 
         void ResetTimeline()
         {
-            if(TimePaused)ResumeScene();
+            if(TimePaused)ResumeScene(false);
+            StopTimeScrub();
+            if(timeCueSource!=null)timeCueSource.Stop();
             timeHand=0;
             SceneSeconds=grabSeconds=0;
             previousStamp=int.MinValue;
@@ -81,6 +149,7 @@ namespace SplatFX
         {
             if(TimePaused)return;
             TimePaused=true;
+            PlayTimeCue(timePauseClip,1f);
             tracks.Clear();
             foreach(var actor in FindObjectsByType<SplatTemporalActor>(FindObjectsSortMode.None))
             {
@@ -94,14 +163,17 @@ namespace SplatFX
                 if(c.player && c.player.isPlaying)c.player.Pause();
         }
 
-        void ResumeScene()
+        void ResumeScene(bool cue=true)
         {
+            bool wasPaused=TimePaused;
+            StopTimeScrub();
             foreach(var t in tracks)
                 if(t.actor && t.playing && (t.actor!=seq.actor || ActorLive))t.actor.Play();
             tracks.Clear();
             TimePaused=false;
             actorPaused=false;
             holdAfter=0;
+            if(cue && wasPaused)PlayTimeCue(timeResumeClip,1f);
         }
 
         void GrabTime(int side,Sample hand)
@@ -218,6 +290,13 @@ namespace SplatFX
             else if(fist && cooldown==0)GrabTime(fromLeft?-1:1,fromLeft?l:r);
             if(!TimePaused && (inside || ActorLive))SceneSeconds+=dt;
             for(int i=0;i<cards.Count;i++)PumpVideoSeek(cards[i],dt);
+            int scrub=0;
+            if(HoldingTime && movedTime)
+            {
+                if(direction<-.08f)scrub=-1;
+                else if(direction>.08f)scrub=1;
+            }
+            UpdateTimeScrub(scrub,Mathf.Clamp01(Mathf.Abs(direction)),dt);
             freezeMix=Mathf.Lerp(freezeMix,TimePaused?1:0,1-Mathf.Exp(-8*dt));
             railOpacity=Mathf.MoveTowards(railOpacity,HoldingTime || holdAfter>0?1:0,dt*(HoldingTime?7:4));
             if(railOpacity>0)PlaceThread();

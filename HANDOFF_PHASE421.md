@@ -204,3 +204,17 @@ Hybrid 碰撞壳（直接由可见高斯拟合）仍然只留下 2.6 m² 可站�
 4. 用右手射线点传送平台，确认落到另外 3 个口袋后不会卡进家具（`IthacaPlayerSafety` 会自动脱困并记录日志）。
 5. 面板 `HIDE / SHOW UI` 必须能隐藏与恢复。
 6. 切换 `Collision: Auto` 后应明显感到无法站立（这是对照，不是 bug），测完切回 `Collision: Hybrid`。
+
+---
+
+## 10. 更新（2026-12-22）：移除地面行李袋碰撞壳
+
+按用户要求，默认 Hybrid 碰撞不再为铺在地面的行李袋生成碰撞壳，其余家具/墙体/地板/天花板保持不变。
+
+- **实现**：`IthacaHybridCollision.cs` 增加 `FloorBagMaxTop = 1.35 m`。占用栅格中，可见几何最高点低于该值的格子（`ymax < 1.35 m`）视为地面行李袋/杂物，4 个高度带全部跳过；高于该值的格子（上下铺、书桌/衣柜、墙）仍按原逻辑生成盒体。
+- **重生成**：新增菜单 `SplatFX/Phase 4.2.1/6. Rebuild hybrid collision in all room scenes`，并已对 `ITHACA_PCVRLab`、`ITHACA_DormMemory`、`ITHACA_SpatialAlbum`、`ITHACA_AlbumPortal` 四个场景重新生成并保存。
+  - 地面杂物剔除格子：**2427**；盒体总数：**1359 → 1036**（+ Floor + Ceiling 不变）。
+  - `IthacaCollisionModeSwitch.hybridSet` 引用保留；`ITHACA_SpatialAlbum` 已恢复为工程当前打开场景。
+- **重跑导航（Hybrid，1.70 m / 0.24 m 胶囊）**：可站立格 **117 → 354**（房间内部 815 格，28.5%）；最大连通块 **38 → 283 格 = 6.4 m²**；`walk actor` / `walk door` / `walk far_corner` 全部 **arrived=True**（此前无路径）。`navgrid_Hybrid.json` / `navmap_Hybrid.png` 已更新至 `AB16_Phase42_Work/nav/`。
+- 首次进入的出生口袋（3.09, 0.34）与远角口袋仍被**未改动的**高大家具/墙体隔开，传送平台 4 处保持不变；`Collision: Auto` 的整块 voxel mesh 未改（仍为旧对照）。
+- 未改动高斯资产、场景视觉、UI、透传与包内代码。

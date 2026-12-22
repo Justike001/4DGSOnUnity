@@ -147,7 +147,16 @@ namespace SplatFX
                 vp.playOnAwake=false;
                 vp.isLooping=true;
                 vp.clip=video;
-                vp.audioOutputMode=VideoAudioOutputMode.None;
+                // Play the clip's original soundtrack through a 2D AudioSource so
+                // it pauses/seeks together with the VideoPlayer.
+                var audio=host.AddComponent<AudioSource>();
+                audio.playOnAwake=false;
+                audio.spatialBlend=0f;
+                audio.volume=.8f;
+                vp.audioOutputMode=VideoAudioOutputMode.AudioSource;
+                vp.controlledAudioTrackCount=1;
+                vp.EnableAudioTrack(0,true);
+                vp.SetTargetAudioSource(0,audio);
                 vp.renderMode=VideoRenderMode.RenderTexture;
                 vp.targetTexture=c.rt;
                 vp.frameReady+=(s,n)=>{ c.ready=true;s.sendFrameReadyEvents=false; };
