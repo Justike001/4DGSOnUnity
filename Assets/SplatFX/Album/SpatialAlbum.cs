@@ -29,6 +29,10 @@ namespace SplatFX
         [Tooltip("How far left of the viewer the in-room album sits (metres).")]
         [Range(0f,1f)] public float roomSideOffset = .44f;
         public bool passthrough = true;
+        [Header("PICO VST chroma key (PC streaming)")]
+        [Tooltip("On PC/Editor clear to a solid key colour so PICO Connect VST chroma key reveals the real room. Android keeps the transparent alpha path.")]
+        public bool chromaKeyBackground = true;
+        public Color chromaKeyColor = new Color(1f, 0f, 1f, 0f);
         public enum Stage { Watch, Collect, Release, LookAround, Room, Browse, Transforming, Revealed }
         public Stage stage;
         public bool scripted;
@@ -53,6 +57,8 @@ namespace SplatFX
         IthacaPlayerSafety safety;
         Transform eye, root;
         Camera cam;
+        Color originalBackground;
+        bool hasOriginalBackground;
         GameObject landing, roomCollision;
         Quaternion orientation;
         Vector3 anchor, sill, forward, previous, initial;
@@ -142,6 +148,8 @@ namespace SplatFX
         {
             eye=memory.head;
             cam=eye.GetComponent<Camera>();
+            if(cam){ originalBackground=cam.backgroundColor; hasOriginalBackground=true; }
+            ApplyBackground();
             seq=memory.GetComponent<SplatFXMemoryCardSequence>();
             safety=eye.GetComponentInParent<IthacaPlayerSafety>();
             roomCollision=room.transform.parent.Find("CollisionRoot").gameObject;
@@ -167,8 +175,18 @@ namespace SplatFX
             Restart();
         }
 
+        void ApplyBackground()
+        {
+            if(!cam)return;
+            if(chromaKeyBackground && Application.platform!=RuntimePlatform.Android)
+                cam.backgroundColor=chromaKeyColor;
+            else if(hasOriginalBackground)
+                cam.backgroundColor=originalBackground;
+        }
+
         public void Restart()
         {
+            ApplyBackground();
             memory.enabled=false;
             seq.useCardSource=false;
             seq.ResetToIdle();
@@ -749,6 +767,7 @@ namespace SplatFX
         void OnDestroy()
         {
             if(ownPass)SpatialPassthrough.SetEnabled(false);
+            if(cam && hasOriginalBackground)cam.backgroundColor=originalBackground;
             if(cam)ShowRoom(true);
             if(roomCollision)roomCollision.SetActive(true);
             if(jambMesh)Destroy(jambMesh);

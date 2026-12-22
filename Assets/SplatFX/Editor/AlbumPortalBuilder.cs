@@ -31,6 +31,8 @@ namespace SplatFX.Editor
             portal.room=GameObject.Find("GaussianVisual").GetComponent<GaussianSplatRenderer>();
             portal.roomCollision=portal.room.transform.parent.Find("CollisionRoot").gameObject;
             portal.room.m_ShaderSplats=fill;
+            portal.chromaKeyBackground=true;
+            portal.chromaKeyColor=new Color(1f,0f,1f,0f);
             var card=portal.memory.GetComponent<SplatFXMemoryCardSequence>().card;
             card.transform.position+=portal.safety.transform.forward*.74f;
             var cam=Camera.main;

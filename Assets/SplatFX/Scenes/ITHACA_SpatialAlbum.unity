@@ -5608,6 +5608,8 @@ MonoBehaviour:
   roomDistance: 1.62
   roomSideOffset: 0.44
   passthrough: 1
+  chromaKeyBackground: 1
+  chromaKeyColor: {r: 1, g: 0, b: 1, a: 0}
   stage: 0
   scripted: 0
 --- !u!4 &126745646

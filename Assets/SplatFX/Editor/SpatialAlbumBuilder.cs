@@ -41,6 +41,8 @@ namespace SplatFX.Editor
             album.memory=Object.FindAnyObjectByType<DormMemory>();
             album.room=GameObject.Find("GaussianVisual").GetComponent<GaussianSplatRenderer>();
             album.room.m_ShaderSplats=fill;
+            album.chromaKeyBackground=true;
+            album.chromaKeyColor=new Color(1f,0f,1f,0f);
             var seq=album.memory.GetComponent<SplatFXMemoryCardSequence>();
             seq.useCardSource=false;
             seq.particleCount=44000;

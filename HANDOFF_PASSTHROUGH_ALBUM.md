@@ -48,7 +48,7 @@
 - watch 阶段报告显示 `splats=2000000 rendererEnabled=True culled=True actorRendererEnabled=False`：房间缓冲区保留但被相机剔除，不参与排序/绘制；4D actor renderer 关闭。
 - `*_over_world.png` 是把 RGBA 截图叠到 `mock_world.jpg` 的透视预览图；原始 `*.png` 保留 alpha 通道。
 
-## 5. PICO 串联步骤（本次未装 SDK / 未上真机）
+## 5. PICO 串联步骤
 
 工程已经具备透视渲染与 Vulkan 计算条件；剩下的是把 PICO OpenXR 插件接进来并在设备上验证：
 
@@ -59,7 +59,17 @@
    - 按 PICO 的校验规则禁用非 PICO 的交互/厂商特性（`MetaQuestFeature`、`OculusTouchControllerProfile`、`MetaQuestTouchPlusControllerProfile`、`MetaHandTrackingAim`、`AndroidXRSupportFeature` 等）。目前 Android 配置还是 Meta Quest/Android XR 那一套，需要切换。
 3. Android 已有：Vulkan、ARM64、IL2CPP、min/target SDK 34、线性色彩空间、URP HDR 关闭、`Intermediate Texture: Always`、`Alpha Output` 开启、相机背景 alpha 0。确认 PICO SDK 对 minSdk 的要求。
 4. 打包 APK 安装到 PICO。`SpatialAlbum.Start()` 在 Android 上会自动调用 `SpatialPassthrough.SetEnabled(true)`；若类型存在但返回 false，日志会打印 `PICO OpenXR passthrough is not supported...`。透明区域由头显合成器叠加到彩色摄像头画面上，毛玻璃相册浮在真实空间里。
-5. **PC 串流说明**：PICO Connect / SteamVR 的 PC OpenXR 路径不会把 PICO 摄像头透视暴露给 PC 应用层（系统级「看穿」只是头显自身功能，无法与 PC 应用 alpha 混合）。PC 场景可继续用 D3D12/Vulkan 验证（透明底在 PC 上只是黑/透明）；真正的彩色透视初始画面必须用 Android APK + PICO OpenXR Passthrough。若坚持 PC 串流，只能先用视频/房间高斯做「模拟环境」，不是真透视。
+5. **PC 串联彩透（已在 PICO 4 Ultra B3110 / OS 6.3.3 / PICO Connect TMP 20.6.7.10 / USB 上实测）**：
+   - PICO Connect TMP 自带 `PicoStreamingXR` OpenXR 运行时（`C:\Program Files\PICO Streaming Service\openxr_runtime_pc\PicoStreamingXRRuntime\picostreaming-openxr.json`），它支持 `XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND`，但在这套版本上头显合成器**不会仅凭 alpha=0 触发 VST 透视**；需要打开 PICO Connect TMP 的 `vstChromaKey`（VST 环境透视 / 色键）才会把背景替换成彩色摄像头画面。
+   - `SpatialAlbum.chromaKeyBackground = true`（默认）与 `chromaKeyColor = (1,0,1,0)` 会在 Windows/Editor 下把相机清屏设为洋红；Android 仍保持透明 alpha 路径。
+   - PICO Connect TMP 配置（`%APPDATA%\PICO Connect TMP\settings.json`，修改后需重启 PICO Connect TMP 并从**头显以 USB** 重新连接）：
+     - `lab.runtime = "openxr"`（ActiveRuntime 指向 `picostreaming-openxr.json`）
+     - `lab.developerMode = true`、`lab.alpha = true`（保留 alpha 扩展；此版本单独开 alpha 不足以触发透视）
+     - `lab.vstChromaKey = { "enabled": true, "algorithm": 3, "keyColor": [1,0,1], "similarity": 0.38, "smoothness": 0.16, "spill": 1.0, "saturationGuard": 0.35, "svWeight": 0.45, "transparency": 1.0, "historyColors": [] }`
+     - `game.resolution = "ultra"`、`game.codec = "hevc"`、`game.autoBitrate = false`、`game.bitrate.ultra = 150`、`game.sharpenRate = 0`（高分辨率 + 关闭锐化 + 高码率可显著减轻 4:2:0 视频色度压缩导致的洋红泛边）
+   - 启动 `ITHACA_SpatialAlbum.unity` Play Mode（OpenXR 在 Editor 中直接使用 PICO OpenXR 运行时；需在头显 PICO Connect 里以 USB 连接，无线桌面串流不会自动切到 VR）。背景为真实彩色环境、相册悬浮其上；剩余轻微洋红边来自色键 + 视频色度压缩，继续压可微调 `similarity`/`smoothness`，过大可能抠掉相册内容。
+   - 若要恢复 SteamVR：运行 `C:\Program Files\PICO Streaming Service\openxr_runtime_pc\PicoStreamingXRRuntime\change_runtime_to_steamvr.bat`（或 PICO Connect 的运行时选项切回 SteamVR）。
+   - 备注：Unity Console/视频解码可能出现 `WindowsVideoMedia error 0xc00d4a3e`（`dorm_32.mp4` H.264 时间戳），不影响播放与透视；`HANDOFF_PASSTHROUGH_VST.md` 记录本次实测。
 
 ## 6. 注意事项与后续
 

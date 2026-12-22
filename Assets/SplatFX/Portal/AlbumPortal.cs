@@ -22,6 +22,10 @@ namespace SplatFX
         [Range(1f,1.6f)] public float width=1.22f;
         public float previewSeconds=7.2f;
         public bool requestPassthrough=true;
+        [Header("PICO VST chroma key (PC streaming)")]
+        [Tooltip("On PC/Editor clear the album stage to a solid key colour for PICO Connect VST chroma key.")]
+        public bool chromaKeyBackground=true;
+        public Color chromaKeyColor=new Color(1f,0f,1f,0f);
         public VideoPlayer Player {get;private set;}
         public Transform Panel {get;private set;}
         public bool Ready {get;private set;}
@@ -142,7 +146,7 @@ namespace SplatFX
             Panel.gameObject.SetActive(true);
             pool.gameObject.SetActive(true);
             ShowRoom(false);
-            cam.backgroundColor=Color.clear;
+            cam.backgroundColor=chromaKeyBackground && Application.platform!=RuntimePlatform.Android ? chromaKeyColor : Color.clear;
             // Use the shared bridge only when it is present. PC streaming
             // and the vendor compositor are configured separately.
             if(requestPassthrough && !ownsPassthrough && SpatialPassthrough.Available && !SpatialPassthrough.Active)
