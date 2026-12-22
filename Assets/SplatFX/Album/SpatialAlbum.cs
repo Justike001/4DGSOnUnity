@@ -169,20 +169,31 @@ namespace SplatFX
                 hand.pinch?1:.88f,control?1:0);
         }
 
-        // Capture the hand and media at pinch-down. A return stroke cannot
-        // start another turn until Motion has observed an open hand again.
-        void BrowseHands(Sample l,Sample r,float dt)
+        // Both modes share one pinch capture. A drag stays with its original
+        // hand even if the user looks elsewhere or tracking changes mid-drag.
+        void BrowseHands(Sample l,Sample r,float dt,Ray? gaze)
         {
-            Aim(leftPointer,l,-1,left.pinchDown,dt);
-            Aim(rightPointer,r,1,right.pinchDown,dt);
-            bool preferLeft=leftPointer.hit==Spatial || !rightPointer.active ||
-                (leftPointer.hit!=None && (rightPointer.hit==None || rightPointer.hit==Main));
-            var pointer=left.pinchDown?leftPointer:right.pinchDown?rightPointer:
-                (preferLeft?leftPointer:rightPointer);
-            if(l.valid || r.valid || XRSettings.isDeviceActive)
+            bool canClick;
+            Ray aim;
+            if(EyeMode(gaze.HasValue,dt))
             {
-                hover=pointer.hit;
-                seekPosition=pointer.seek;
+                canClick=EyeTarget(gaze,dt,out aim);
+            }
+            else
+            {
+                Aim(leftPointer,l,-1,left.pinchDown,dt);
+                Aim(rightPointer,r,1,right.pinchDown,dt);
+                bool preferLeft=leftPointer.hit==Spatial || !rightPointer.active ||
+                    (leftPointer.hit!=None && (rightPointer.hit==None || rightPointer.hit==Main));
+                var pointer=left.pinchDown?leftPointer:right.pinchDown?rightPointer:
+                    (preferLeft?leftPointer:rightPointer);
+                if(l.valid || r.valid || XRSettings.isDeviceActive)
+                {
+                    hover=pointer.hit;
+                    seekPosition=pointer.seek;
+                }
+                canClick=pointer.active && !gaze.HasValue;
+                aim=pointer.ray;
             }
             if(pageHand!=0)
             {
@@ -202,7 +213,7 @@ namespace SplatFX
                 }
                 return;
             }
-            if(!pointer.active || mouseHeld || swipeCool>0 || !(left.pinchDown || right.pinchDown))return;
+            if(!canClick || mouseHeld || swipeCool>0 || !(left.pinchDown || right.pinchDown))return;
             if(hover==Main && !gridTarget)
             {
                 pageHand=left.pinchDown?-1:1;
@@ -214,7 +225,7 @@ namespace SplatFX
             {
                 if(gridTarget)ToggleGrid();else CloseInRoom();
             }
-            else Pinch(hover,l,r,pointer.ray);
+            else Pinch(hover,l,r,aim);
         }
         bool heldKey;
         bool Holding => gripSide!=0 || (!scripted && heldKey);
@@ -326,6 +337,7 @@ namespace SplatFX
         public void Restart()
         {
             ApplyBackground();
+            ResetGaze();
             leftPointer.Hide();rightPointer.Hide();
             memory.enabled=false;
             seq.useCardSource=false;
@@ -432,6 +444,7 @@ namespace SplatFX
         public void Select(int index)
         {
             if((stage!=Stage.Watch && stage!=Stage.Browse) || Count==0)return;
+            ClearFocus();
             int next=Mathf.Clamp(index,0,Count-1);
             if(next!=Index)
             {
@@ -472,6 +485,7 @@ namespace SplatFX
             scrollVel=0;
             pageHand=0;
             previewPulse=0;
+            ClearFocus();
             gridTarget=!gridTarget;
         }
 
@@ -543,6 +557,7 @@ namespace SplatFX
         public void SummonInRoom()
         {
             if((stage!=Stage.Room && stage!=Stage.Revealed) || Count==0)return;
+            ClearFocus();
             PlaceInRoom();
             stage=Stage.Browse;
             elapsed=0;
@@ -669,7 +684,7 @@ namespace SplatFX
             bool press=kb!=null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame);
             if(press && (stage==Stage.Browse || stage==Stage.Watch))heldKey=true;
             if(kb==null || (!kb.spaceKey.isPressed && !kb.enterKey.isPressed))heldKey=false;
-            Step(l,r,press,Time.unscaledDeltaTime);
+            Step(l,r,press,Time.unscaledDeltaTime,ReadGaze());
         }
 
         void ReadRoom(Keyboard kb)
@@ -769,6 +784,9 @@ namespace SplatFX
         }
 
         public void Step(Sample l,Sample r,bool press,float dt)
+            => Step(l,r,press,dt,null);
+
+        public void Step(Sample l,Sample r,bool press,float dt,Ray? gaze)
         {
             var fwd=eye.parent.InverseTransformDirection(eye.forward);
             left.Step(l,fwd,dt);right.Step(r,fwd,dt);
@@ -783,20 +801,20 @@ namespace SplatFX
                 browseHold=Mathf.Max(0,browseHold-dt);
                 if(elapsed<.22f)Place();
                 if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
-                BrowseHands(l,r,dt);
+                BrowseHands(l,r,dt,gaze);
                 if(fist && ActorLive)ToggleActorPause();
-                if(press && hover==Spatial)Activate(Spatial);
+                if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
                 if(stage==Stage.Watch)Layout(dt);
             }
             else if(stage==Stage.Browse)
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
                 opening=Mathf.Min(1,opening+dt*2.4f);
-                BrowseHands(l,r,dt);
+                BrowseHands(l,r,dt,gaze);
                 if(stage==Stage.Browse)
                 {
                     if(fist && ActorLive)ToggleActorPause();
-                    if(press && hover==Spatial)Activate(Spatial);
+                    if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
                     if(stage==Stage.Browse)Layout(dt);
                 }
             }
@@ -900,6 +918,7 @@ namespace SplatFX
                     if(press)ToggleActorPause();
                 }
             }
+            if(stage!=Stage.Watch && stage!=Stage.Browse && filtered)ClearFocus();
             if(stage!=Stage.Watch && stage!=Stage.Browse && (leftPointer.active || rightPointer.active))
             {
                 leftPointer.Hide();
@@ -910,6 +929,9 @@ namespace SplatFX
 
         void OnDisable()
         {
+            ResetGaze();
+            leftPointer?.Hide();
+            rightPointer?.Hide();
             if(seq && seq.particles)seq.particles.holdPortrait=false;
             Shader.SetGlobalVector(Gate,Vector4.zero);
         }

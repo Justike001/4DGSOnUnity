@@ -11,14 +11,14 @@ namespace SplatFX
             public Transform t;
             public Material mat;
             public float hot;
-            public bool Hits(Ray ray,out Vector3 local)
+            public bool Hits(Ray ray,out Vector3 local,float padY=0)
             {
                 local=default;
                 if(!t.gameObject.activeInHierarchy)return false;
                 var plane=new Plane(t.forward,t.position);
                 if(!plane.Raycast(ray,out float distance))return false;
                 local=t.InverseTransformPoint(ray.GetPoint(distance));
-                return Mathf.Abs(local.x)<.50f && Mathf.Abs(local.y)<.50f;
+                return Mathf.Abs(local.x)<.50f && Mathf.Abs(local.y)<.50f+padY;
             }
         }
         sealed class Card
@@ -166,11 +166,11 @@ namespace SplatFX
             c.image.mat.SetVector("_Crop",c.crop);
         }
 
-        int Hit(Ray ray)
+        int Hit(Ray ray,bool gaze=false)
         {
             if(Settled && spatial.Hits(ray,out var button) && button.sqrMagnitude<.25f)return Spatial;
-            if(overview.Hits(ray,out _))return Overview;
-            if(tray.Hits(ray,out var v))
+            if(overview.Hits(ray,out _,gaze?.20f:0))return Overview;
+            if(tray.Hits(ray,out var v,gaze?.065f:0))
             {
                 float x=v.x*tray.t.localScale.x;
                 if(x<-.495f)return Previous;
@@ -346,7 +346,7 @@ namespace SplatFX
                 }
                 float ad=Mathf.Abs(delta);
                 var s=c.image;
-                bool highlighted=gridTarget ? hover==i : current && (hover==Main || hover==Playback);
+                bool highlighted=gridTarget ? hover==i : current && !UsingEyeGaze && (hover==Main || hover==Playback);
                 s.hot=Mathf.Lerp(s.hot,highlighted?1:0,1-Mathf.Exp(-14*dt));
                 float focus=1-Ease(0,1,ad);
                 float opacity=(1-Ease(.30f,1,ad))*alpha;
