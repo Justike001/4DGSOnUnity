@@ -90,11 +90,100 @@ namespace SplatFX
         bool DormFilm => Player && movie && Player.clip==movie;
         bool CanGenerate => (!inside && DormFilm) || TargetFocused;
 
+        // PICO streaming may expose joints without supplying an aim pose.
+        // Project from a virtual shoulder through the palm so curling the
+        // index finger to click does not move the target.
+        sealed class HandPointer
+        {
+            public readonly Surface beam, cursor;
+            public Ray ray;
+            public bool active;
+            public int hit;
+            public float seek;
+            public HandPointer(SpatialAlbum owner,string side)
+            {
+                beam=owner.Make(side+" hand ray",owner.dot,3060);
+                cursor=owner.Make(side+" hand cursor",owner.dot,3061);
+                Hide();
+            }
+            public void Hide()
+            {
+                active=false;
+                hit=None;
+                beam.t.gameObject.SetActive(false);
+                cursor.t.gameObject.SetActive(false);
+            }
+        }
+        HandPointer leftPointer,rightPointer;
+
+        void Aim(HandPointer pointer,Sample hand,int side,bool down,float dt)
+        {
+            if(!hand.valid || hand.fist || mouseHeld)
+            {
+                pointer.Hide();
+                return;
+            }
+            Vector3 flat=Vector3.ProjectOnPlane(eye.forward,Vector3.up).normalized;
+            Vector3 pivot=eye.position-Vector3.up*.22f-flat*.08f+
+                          Vector3.Cross(Vector3.up,flat)*(.14f*side);
+            Vector3 palm=eye.parent.TransformPoint(hand.palm);
+            if(Vector3.Dot(palm-eye.position,flat)<.10f || palm.y<eye.position.y-.57f)
+            {
+                pointer.Hide();
+                return;
+            }
+            // Use the last displayed ray on pinch-down, not the closing motion.
+            var direction=(palm-pivot).normalized;
+            if(pointer.active)direction=Vector3.Slerp(pointer.ray.direction,direction,1-Mathf.Exp(-25*dt));
+            var ray=new Ray(pivot,direction);
+            if(down && pointer.active)ray=pointer.ray;
+            var plane=new Plane(root.forward,root.position);
+            if(!plane.Raycast(ray,out float distance) || distance>5f || distance<Vector3.Distance(pivot,palm))
+            {
+                pointer.Hide();
+                return;
+            }
+            pointer.active=true;
+            pointer.ray=ray;
+            pointer.hit=Hit(ray);
+            pointer.seek=seekPosition;
+            var target=pointer.hit==Spatial?spatial.t:pointer.hit==Overview?overview.t:
+                pointer.hit>=0?(gridTarget?cards[pointer.hit].image.t:cards[pointer.hit].tile.t):
+                pointer.hit==Main?Panel:pointer.hit==None?root:tray.t;
+            if(new Plane(target.forward,target.position).Raycast(ray,out float surface))distance=surface;
+            Vector3 end=pointer.hit==Spatial ? spatial.t.position : ray.GetPoint(distance);
+            end-=root.forward*.008f;
+            Vector3 axis=end-palm;
+            Vector3 normal=Vector3.Cross(axis,Vector3.Cross(eye.position-palm,axis));
+            float scale=root.lossyScale.x;
+            bool control=pointer.hit!=Main && pointer.hit!=None;
+            if(normal.sqrMagnitude>.0000001f)
+            {
+                Decor(pointer.beam,9,root.InverseTransformPoint((palm+end)*.5f),
+                    .005f/scale,axis.magnitude/scale,control?.80f:.48f,0);
+                pointer.beam.t.rotation=Quaternion.LookRotation(normal,axis);
+            }
+            else pointer.beam.t.gameObject.SetActive(false);
+            float size=Vector3.Distance(eye.position,end)*(control?.019f:.013f)/scale;
+            Decor(pointer.cursor,10,root.InverseTransformPoint(end),size,size,
+                hand.pinch?1:.88f,control?1:0);
+        }
+
         // Capture the hand and media at pinch-down. A return stroke cannot
         // start another turn until Motion has observed an open hand again.
-        void BrowseHands(Sample l,Sample r)
+        void BrowseHands(Sample l,Sample r,float dt)
         {
-            if(l.valid || r.valid || XRSettings.isDeviceActive)hover=Hit(new Ray(eye.position,eye.forward));
+            Aim(leftPointer,l,-1,left.pinchDown,dt);
+            Aim(rightPointer,r,1,right.pinchDown,dt);
+            bool preferLeft=leftPointer.hit==Spatial || !rightPointer.active ||
+                (leftPointer.hit!=None && (rightPointer.hit==None || rightPointer.hit==Main));
+            var pointer=left.pinchDown?leftPointer:right.pinchDown?rightPointer:
+                (preferLeft?leftPointer:rightPointer);
+            if(l.valid || r.valid || XRSettings.isDeviceActive)
+            {
+                hover=pointer.hit;
+                seekPosition=pointer.seek;
+            }
             if(pageHand!=0)
             {
                 var sample=pageHand<0?l:r;
@@ -113,7 +202,7 @@ namespace SplatFX
                 }
                 return;
             }
-            if(mouseHeld || swipeCool>0 || !(left.pinchDown || right.pinchDown))return;
+            if(!pointer.active || mouseHeld || swipeCool>0 || !(left.pinchDown || right.pinchDown))return;
             if(hover==Main && !gridTarget)
             {
                 pageHand=left.pinchDown?-1:1;
@@ -125,7 +214,7 @@ namespace SplatFX
             {
                 if(gridTarget)ToggleGrid();else CloseInRoom();
             }
-            else Pinch(hover,l,r);
+            else Pinch(hover,l,r,pointer.ray);
         }
         bool heldKey;
         bool Holding => gripSide!=0 || (!scripted && heldKey);
@@ -140,9 +229,9 @@ namespace SplatFX
             }
         }
 
-        void Pinch(int hit,Sample l,Sample r)
+        void Pinch(int hit,Sample l,Sample r,Ray ray)
         {
-            Contact(new Ray(eye.position,eye.forward));
+            Contact(ray);
             Activate(hit);
             if(stage==Stage.Transforming || stage==Stage.Collect)
             {
@@ -237,6 +326,7 @@ namespace SplatFX
         public void Restart()
         {
             ApplyBackground();
+            leftPointer.Hide();rightPointer.Hide();
             memory.enabled=false;
             seq.useCardSource=false;
             seq.ResetToIdle();
@@ -693,7 +783,7 @@ namespace SplatFX
                 browseHold=Mathf.Max(0,browseHold-dt);
                 if(elapsed<.22f)Place();
                 if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
-                BrowseHands(l,r);
+                BrowseHands(l,r,dt);
                 if(fist && ActorLive)ToggleActorPause();
                 if(press && hover==Spatial)Activate(Spatial);
                 if(stage==Stage.Watch)Layout(dt);
@@ -702,7 +792,7 @@ namespace SplatFX
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
                 opening=Mathf.Min(1,opening+dt*2.4f);
-                BrowseHands(l,r);
+                BrowseHands(l,r,dt);
                 if(stage==Stage.Browse)
                 {
                     if(fist && ActorLive)ToggleActorPause();
@@ -744,7 +834,12 @@ namespace SplatFX
             else if(stage==Stage.LookAround)
             {
                 travel=Mathf.Max(travel,Vector3.Angle(initial,eye.forward));
-                if((elapsed>3.1f && travel>32) || elapsed>7 || press)
+                if(left.pinchDown || right.pinchDown)
+                {
+                    stage=Stage.Room;
+                    SummonInRoom();
+                }
+                else if((elapsed>3.1f && travel>32) || elapsed>7 || press)
                 {
                     stage=Stage.Room;
                     elapsed=0;
@@ -804,6 +899,11 @@ namespace SplatFX
                     if(fist)ToggleActorPause();
                     if(press)ToggleActorPause();
                 }
+            }
+            if(stage!=Stage.Watch && stage!=Stage.Browse && (leftPointer.active || rightPointer.active))
+            {
+                leftPointer.Hide();
+                rightPointer.Hide();
             }
             previous=eye.position;
         }

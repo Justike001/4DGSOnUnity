@@ -38,12 +38,13 @@ namespace SplatFX
                 var h = left ? hands.leftHand : hands.rightHand;
                 if (h.isTracked && Joint(h, XRHandJointID.Palm, out var palm)
                     && Joint(h, XRHandJointID.IndexTip, out var tip)
-                    && Joint(h, XRHandJointID.ThumbTip, out var thumb)
-                    && Joint(h, XRHandJointID.MiddleTip, out var middle)
-                    && Joint(h, XRHandJointID.RingTip, out var ring)
-                    && Joint(h, XRHandJointID.LittleTip, out var little))
+                    && Joint(h, XRHandJointID.ThumbTip, out var thumb))
                 {
-                    bool closed = (tip-palm).magnitude < .072f && (middle-palm).magnitude < .068f
+                    // Three reliable joints are enough to aim and pinch.
+                    bool closed = Joint(h, XRHandJointID.MiddleTip, out var middle)
+                               && Joint(h, XRHandJointID.RingTip, out var ring)
+                               && Joint(h, XRHandJointID.LittleTip, out var little)
+                               && (tip-palm).magnitude < .072f && (middle-palm).magnitude < .068f
                                && (ring-palm).magnitude < .068f && (little-palm).magnitude < .068f;
                     return new Sample { valid = true, palm = palm, tip = tip,
                         pinch = !closed && (thumb-tip).magnitude < .024f, fist = closed };

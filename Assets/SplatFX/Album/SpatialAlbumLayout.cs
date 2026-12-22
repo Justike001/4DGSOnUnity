@@ -72,6 +72,8 @@ namespace SplatFX
             if(photos!=null)
                 foreach(var photo in photos)if(photo)AddCard(null,photo);
             backing=Make("Collection glass",dot,3004);
+            leftPointer=new HandPointer(this,"Left");
+            rightPointer=new HandPointer(this,"Right");
             spatial=Make("Spatial action",dot,3042);
             spatial.t.gameObject.SetActive(false);
             tray=Make("Transport",dot,3040);
@@ -373,9 +375,11 @@ namespace SplatFX
             Controls(dt,Ease(.2f,1,opening)*(1-quiet),quiet);
             var pane=Focused.image.t;
             spatial.hot=Mathf.Lerp(spatial.hot,hover==Spatial?1:0,1-Mathf.Exp(-18*dt));
-            float diameter=.184f*(1+.09f*spatial.hot-.10f*pulse);
-            var corner=pane.localPosition+new Vector3(pane.localScale.x*.5f-.132f,
-                -.5f*pane.localScale.y+.144f,-.024f-.009f*spatial.hot);
+            float diameter=.29f; // generous fixed hit disc, smaller visible glyph
+            // Keep the complete target outside both media and transport, even
+            // for vertical media and when the filmstrip expands.
+            var corner=new Vector3(Mathf.Max(.98f,pane.localScale.x*.5f-.11f),
+                Mathf.Min(-.84f,-pane.localScale.y*.5f-.16f),-.08f);
             float visible=Settled && !Transforming && (dock<.01f || TargetFocused) ? 1:0;
             Decor(spatial,8,corner,diameter,diameter,visible*alpha,spatial.hot);
             spatial.mat.SetVector("_Film",new Vector4(CanGenerate?1:0,pulse,0,0));

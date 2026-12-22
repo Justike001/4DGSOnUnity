@@ -29,11 +29,27 @@ Shader "SplatFX/AlbumDot"
        float2 h=_Size.zw;
        float px=aaWidth(p);
        float kind=_State.y,hover=_State.z;
+       if(kind>9.5)
+       {
+           float2 at=i.uv-.5;
+           float dist=length(at);
+           float w=aaWidth(at);
+           float ring=mask(abs(dist-.31)-.052,w);
+           float core=mask(dist-.145,w);
+           float ink=max(core,ring*hover);
+           return float4(lerp(.014,1.,ink).xxx,_State.x*mask(dist-.41,w)*(.46+.54*ink));
+       }
+       if(kind>8.5)
+       {
+           float beamMask=1-smoothstep(.04,.5,abs(i.uv.x-.5));
+           float fade=smoothstep(.02,.26,i.uv.y)*(1-smoothstep(.93,1.,i.uv.y));
+           return float4(.89,.95,1.,_State.x*beamMask*fade*(.24+.58*i.uv.y));
+       }
        if(kind>7.5)
        {
            // Frosted disc, with a larger invisible hit area. Isometric cube
            // drawn in UV space keeps its stroke independent of album scale.
-           float2 q=i.uv-.5;
+           float2 q=(i.uv-.5)*(1.32-.14*hover+.10*_Film.y);
            float aa=px/_Size.x;
            float d=length(q)-.37;
            float3 tint=blurFilm(float2(.88,.12)+q*.09,normalize(i.view).xy);
