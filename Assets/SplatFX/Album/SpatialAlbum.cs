@@ -337,6 +337,7 @@ namespace SplatFX
         public void Restart()
         {
             ApplyBackground();
+            timeFold.Cancel();
             ResetGaze();
             leftPointer.Hide();rightPointer.Hide();
             memory.enabled=false;
@@ -794,15 +795,17 @@ namespace SplatFX
             elapsed+=dt;
             swipeCool=Mathf.Max(0,swipeCool-dt);
             if(stage==Stage.Collect || stage==Stage.Transforming)Steer(l,r,dt);
+            timeFold.Advance(dt);
             bool hands=l.valid || r.valid;
-            bool fist=left.fistDown || right.fistDown;
+            bool fromLeft=left.fistDown;
+            bool fist=fromLeft || right.fistDown;
             if(stage==Stage.Watch)
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
                 if(elapsed<.22f)Place();
                 if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
                 BrowseHands(l,r,dt,gaze);
-                if(fist && ActorLive)ToggleActorPause();
+                if(fist && ActorLive)SendTimeWave(fromLeft?l:r);
                 if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
                 if(stage==Stage.Watch)Layout(dt);
             }
@@ -813,7 +816,7 @@ namespace SplatFX
                 BrowseHands(l,r,dt,gaze);
                 if(stage==Stage.Browse)
                 {
-                    if(fist && ActorLive)ToggleActorPause();
+                    if(fist && ActorLive)SendTimeWave(fromLeft?l:r);
                     if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
                     if(stage==Stage.Browse)Layout(dt);
                 }
@@ -914,8 +917,8 @@ namespace SplatFX
                 }
                 else
                 {
-                    if(fist)ToggleActorPause();
-                    if(press)ToggleActorPause();
+                    if(fist)SendTimeWave(fromLeft?l:r);
+                    else if(press && !timeFold.InFlight)ToggleActorPause();
                 }
             }
             if(stage!=Stage.Watch && stage!=Stage.Browse && filtered)ClearFocus();
@@ -929,6 +932,7 @@ namespace SplatFX
 
         void OnDisable()
         {
+            if(timeFold)timeFold.Cancel();
             ResetGaze();
             leftPointer?.Hide();
             rightPointer?.Hide();
