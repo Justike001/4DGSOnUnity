@@ -196,6 +196,7 @@ namespace SplatFX
                 canClick=pointer.active && !gaze.HasValue;
                 aim=pointer.ray;
             }
+            if(pinchPending || pinchDragging)return;
             if(pageHand!=0)
             {
                 var sample=pageHand<0?l:r;
@@ -212,6 +213,15 @@ namespace SplatFX
                     pageHand=0;
                     Nudge(dx<0?1:-1);
                 }
+                return;
+            }
+            // Bottom bar: pinch-and-move drags/rotates the whole album; a quick
+            // pinch still toggles the grid on release. Everything else (media pane,
+            // transport, buttons) keeps its immediate pinch behaviour.
+            if((left.pinchDown || right.pinchDown) && hover==Overview && !mouseHeld && swipeCool<=0)
+            {
+                int side=left.pinchDown?-1:1;
+                BeginBottomBarGrab(side<0?l:r,side,aim,canClick);
                 return;
             }
             if(!canClick || mouseHeld || swipeCool>0 || !(left.pinchDown || right.pinchDown))return;
@@ -368,6 +378,7 @@ namespace SplatFX
             seekPreview=-1;
             gridTarget=mouseHeld=dragging=stickHeld=actorPaused=false;
             actorLiveAge=0;actorWasLive=false;
+            ResetAlbumDrag();
             root.gameObject.SetActive(true);
             root.localScale=Vector3.one;
             foreach(var c in cards)
@@ -603,6 +614,7 @@ namespace SplatFX
 
         void ResetBrowseInput()
         {
+            ResetAlbumDrag();
             pageHand=0;
             previewPulse=0;
             dragging=false;
@@ -810,7 +822,8 @@ namespace SplatFX
             dt=Mathf.Clamp(dt,.0001f,.05f);
             elapsed+=dt;
             swipeCool=Mathf.Max(0,swipeCool-dt);
-            if(stage==Stage.Collect || stage==Stage.Transforming)Steer(l,r,dt);
+            bool albumDrag=StepAlbumDrag(l,r,dt);
+            if(!albumDrag && (stage==Stage.Collect || stage==Stage.Transforming))Steer(l,r,dt);
             bool hands=l.valid || r.valid;
             bool live=ActorLive;
             if(live && !actorWasLive)actorLiveAge=0;
@@ -828,22 +841,28 @@ namespace SplatFX
             if(stage==Stage.Watch)
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
-                if(elapsed<.22f)Place();
+                if(elapsed<.22f && !albumDrag)Place();
                 if(Ready)opening=Mathf.Min(1,opening+dt*1.6f);
-                BrowseHands(l,r,dt,gaze);
-                if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
+                if(!albumDrag)
+                {
+                    BrowseHands(l,r,dt,gaze);
+                    if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
+                }
                 if(stage==Stage.Watch)Layout(dt);
             }
             else if(stage==Stage.Browse)
             {
                 browseHold=Mathf.Max(0,browseHold-dt);
                 opening=Mathf.Min(1,opening+dt*2.4f);
-                BrowseHands(l,r,dt,gaze);
-                if(stage==Stage.Browse)
+                if(!albumDrag)
                 {
-                    if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
-                    if(stage==Stage.Browse)Layout(dt);
+                    BrowseHands(l,r,dt,gaze);
+                    if(stage==Stage.Browse)
+                    {
+                        if(press && !UsingEyeGaze && hover==Spatial)Activate(Spatial);
+                    }
                 }
+                if(stage==Stage.Browse)Layout(dt);
             }
             else if(stage==Stage.Collect || stage==Stage.Release)
             {

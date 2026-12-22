@@ -13,11 +13,14 @@ namespace SplatFX
         {
             public bool valid, controller, pinch, fist, reset;
             public Vector3 palm, tip;
+            public Quaternion rotation;
+            public bool hasRotation;
         }
 
         readonly List<XRHandSubsystem> systems = new List<XRHandSubsystem>();
         XRHandSubsystem hands;
         float nextScan;
+        bool leftPinchHeld, rightPinchHeld;
 
         public void Poll(out Sample left, out Sample right)
         {
@@ -36,10 +39,12 @@ namespace SplatFX
             if (hands != null && hands.running)
             {
                 var h = left ? hands.leftHand : hands.rightHand;
-                if (h.isTracked && Joint(h, XRHandJointID.Palm, out var palm)
+                var palmJoint = h.GetJoint(XRHandJointID.Palm);
+                if (h.isTracked && palmJoint.TryGetPose(out var palmPose)
                     && Joint(h, XRHandJointID.IndexTip, out var tip)
                     && Joint(h, XRHandJointID.ThumbTip, out var thumb))
                 {
+                    var palm = palmPose.position;
                     // Three reliable joints are enough to aim and pinch.
                     // A fist requires every fingertip curled tightly into the palm. The old
                     // 6.8 cm threshold also matched a relaxed hand at the side, which fired
@@ -50,20 +55,30 @@ namespace SplatFX
                                && (tip-palm).magnitude < .058f && (middle-palm).magnitude < .056f
                                && (ring-palm).magnitude < .056f && (little-palm).magnitude < .056f
                                && (thumb-palm).magnitude < .076f;
-                    // 1.2 cm tip-to-tip: the old 2.4 cm radius fired while the thumb and
-                    // index were still visibly apart (too many accidental confirmations).
+                    // 1.2 cm press threshold, with a 2.0 cm release threshold so a
+                    // sustained pinch stays stable while the hand travels/drags.
+                    float gap = (thumb-tip).magnitude;
+                    bool held = left ? leftPinchHeld : rightPinchHeld;
+                    if (closed) held = false;
+                    else if (!held && gap < .012f) held = true;
+                    else if (held && gap > .020f) held = false;
+                    if (left) leftPinchHeld = held; else rightPinchHeld = held;
                     return new Sample { valid = true, palm = palm, tip = tip,
-                        pinch = !closed && (thumb-tip).magnitude < .012f, fist = closed };
+                        pinch = !closed && held, fist = closed,
+                        rotation = palmPose.rotation, hasRotation = true };
                 }
             }
+            if (left) leftPinchHeld = false; else rightPinchHeld = false;
             var d = InputDevices.GetDeviceAtXRNode(left ? XRNode.LeftHand : XRNode.RightHand);
             if (!d.isValid || !d.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) || !tracked
                 || !d.TryGetFeatureValue(CommonUsages.devicePosition, out var position)) return default;
             d.TryGetFeatureValue(CommonUsages.triggerButton, out bool trigger);
             d.TryGetFeatureValue(CommonUsages.gripButton, out bool grip);
             d.TryGetFeatureValue(CommonUsages.secondaryButton, out bool reset);
+            bool hasRotation = d.TryGetFeatureValue(CommonUsages.deviceRotation, out var deviceRotation);
             return new Sample { valid = true, controller = true, palm = position, tip = position,
-                                pinch = trigger, fist = grip, reset = reset };
+                                pinch = trigger, fist = grip, reset = reset,
+                                rotation = deviceRotation, hasRotation = hasRotation };
         }
 
         static bool Joint(XRHand h, XRHandJointID id, out Vector3 pos)
