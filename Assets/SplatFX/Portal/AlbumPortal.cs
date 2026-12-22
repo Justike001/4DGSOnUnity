@@ -26,6 +26,11 @@ namespace SplatFX
         [Tooltip("On PC/Editor clear the album stage to a solid key colour for PICO Connect VST chroma key.")]
         public bool chromaKeyBackground=true;
         public Color chromaKeyColor=new Color(1f,0f,1f,0f);
+        [Header("Chroma hand passthrough (inside room)")]
+        [Tooltip("Inside the 3DGS dorm, draw the tracked hands as a solid key-colour silhouette so PICO VST chroma key reveals the real hands only.")]
+        public bool chromaHandsInRoom=true;
+        [Tooltip("Millimetres shaved off the tracked hand silhouette so the keyed window stays inside the real hand, not the real room around it. ~2 mm covers the 3-4 px residual chroma bleed measured at ultra/HEVC 1296 per eye.")]
+        [Range(0f,8f)] public float chromaHandInsetMillimetres=2f;
         public VideoPlayer Player {get;private set;}
         public Transform Panel {get;private set;}
         public bool Ready {get;private set;}
@@ -40,6 +45,7 @@ namespace SplatFX
         readonly DormHandInput input=new DormHandInput();
         readonly DormHandInput.Motion left=new DormHandInput.Motion(),right=new DormHandInput.Motion();
         Camera cam;
+        ChromaHandMask chromaHands;
         Transform head,pool;
         Material surface,lightPool;
         SplatFXMemoryCardSequence seq;
@@ -101,6 +107,8 @@ namespace SplatFX
             memory.hint.gameObject.SetActive(false);
             memory.cueGroup.gameObject.SetActive(false);
             Restart();
+            chromaHands=ChromaHandMask.Ensure(gameObject,chromaKeyColor,chromaHandInsetMillimetres);
+            UpdateChromaHands();
         }
 
         void OnFrame(VideoPlayer source,long index)
@@ -124,6 +132,7 @@ namespace SplatFX
             seq.card.SetInteractable(false);
             seq.card.canvasGroup.alpha=0;
             phase=Phase.Album;
+            chromaHands?.SetActive(false);
             Elapsed=fade=focus=travel=0;
             Ready=paused=false;
             orientation=Quaternion.Euler(0,safety.spawnYaw,0);
@@ -169,6 +178,7 @@ namespace SplatFX
         {
             var kb=Keyboard.current;
             if(kb!=null && kb.homeKey.wasPressedThisFrame){Restart();return;}
+            UpdateChromaHands();
             if(phase==Phase.Memory)return;
             float dt=Mathf.Min(.05f,Time.unscaledDeltaTime);
             Elapsed+=dt;
@@ -289,6 +299,17 @@ namespace SplatFX
             Physics.SyncTransforms();
             StopPassthrough();
             cam.backgroundColor=originalBackground;
+            UpdateChromaHands();
+        }
+
+        void UpdateChromaHands()
+        {
+            if(chromaHands==null)
+                chromaHands=ChromaHandMask.Ensure(gameObject,chromaKeyColor,chromaHandInsetMillimetres);
+            chromaHands.Configure(chromaKeyColor,chromaHandInsetMillimetres);
+            bool insideRoom=phase==Phase.Explore || phase==Phase.Memory;
+            chromaHands.SetActive(chromaHandsInRoom && chromaKeyBackground && insideRoom &&
+                                  Application.platform!=RuntimePlatform.Android);
         }
 
         void StopPassthrough()
@@ -299,6 +320,7 @@ namespace SplatFX
 
         void OnDestroy()
         {
+            chromaHands?.SetActive(false);
             StopPassthrough();
             if(seq && seq.targetRenderer)seq.targetRenderer.suspended=false;
             Shader.SetGlobalVector(Gate,Vector4.zero);

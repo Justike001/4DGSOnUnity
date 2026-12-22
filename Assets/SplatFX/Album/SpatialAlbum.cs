@@ -335,6 +335,8 @@ namespace SplatFX
             seq.enableKeyboard=false;
             seq.card.gameObject.SetActive(false);
             Restart();
+            InitializeChromaHands();
+            UpdateChromaHands();
         }
 
         void ApplyBackground()
@@ -366,6 +368,7 @@ namespace SplatFX
             contact=Vector2.zero;
             heldKey=false;
             inside=false;
+            chromaHands?.SetActive(false);
             pageHand=0;
             dock=previewPulse=0;
             stage=Stage.Watch;
@@ -714,6 +717,7 @@ namespace SplatFX
             if(press && (stage==Stage.Browse || stage==Stage.Watch))heldKey=true;
             if(kb==null || (!kb.spaceKey.isPressed && !kb.enterKey.isPressed))heldKey=false;
             Step(l,r,press,Time.unscaledDeltaTime,ReadGaze());
+            UpdateChromaHands();
         }
 
         void ReadRoom(Keyboard kb)
@@ -974,6 +978,7 @@ namespace SplatFX
 
         void OnDisable()
         {
+            chromaHands?.SetActive(false);
             UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering-=DrawTimeGrade;
             ResetTimeline();
             ResetGaze();
@@ -984,6 +989,7 @@ namespace SplatFX
         }
         void OnDestroy()
         {
+            chromaHands?.SetActive(false);
             if(ownPass)SpatialPassthrough.SetEnabled(false);
             if(cam && hasOriginalBackground)cam.backgroundColor=originalBackground;
             if(cam)ShowRoom(true);
