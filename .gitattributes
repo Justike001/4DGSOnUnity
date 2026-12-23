@@ -1,0 +1,2 @@
+Assets/AB16_Phase63/GaussianAssets/AtlasDorm/atlas_dorm_shs.bytes filter=lfs diff=lfs merge=lfs -text
+Assets/AB16_Phase6/GaussianAssets/converted_world_endpoint.ftgs_shs.bytes filter=lfs diff=lfs merge=lfs -text
